@@ -541,16 +541,12 @@ impl Studio {
             let hi = self.layout.lines.partition_point(|l| l.page < last);
             let cw = 9.6 * z;
             let linepos = |l: &Line| base(l.page) + vec2(l.x, l.y) * z;
-            let mut level = 0;
-            for p in self.doc.paragraphs[..self.layout.lines[lo.min(self.layout.lines.len() - 1)].i]
-                .iter()
-                .rev()
-            {
-                if p.k() >= 12 {
-                    level = p.k() - 11;
-                    break;
-                }
-            }
+            let first_line = self.layout.lines[lo.min(self.layout.lines.len() - 1)].i;
+            let outlines = &self.layout.outlines;
+            let count = outlines.partition_point(|i| *i < first_line);
+            let mut level = outlines[..count]
+                .last()
+                .map_or(0, |i| self.doc.paragraphs[*i].k() - 11);
             for n in lo..hi {
                 let l = &self.layout.lines[n];
                 let at = linepos(l);

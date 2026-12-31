@@ -2,6 +2,52 @@ use super::*;
 use storage::Storage;
 use welcome::Start;
 
+#[test]
+fn feature_length_preview_updates_after_edits() {
+    let ctx = Context::default();
+    let mut app = Studio::new(&ctx);
+    let mut d = Doc::default();
+    d.paragraphs = (0..6000)
+        .map(|i| match i % 20 {
+            0 => P::new(12, "Outline"),
+            1 => P::new(1, "INT. STUDIO - DAY"),
+            _ => P::new(
+                2,
+                "The monitor flickers. A voice breaks through the static.",
+            ),
+        })
+        .collect();
+    let started = Instant::now();
+    app.reset(d, None);
+    eprintln!(
+        "6,000 paragraphs, {} pages, layout {:?}",
+        app.layout.pages,
+        started.elapsed()
+    );
+    assert_eq!(app.layout.outlines.len(), 300);
+    app.jump(5999);
+    draw(&mut app, &ctx, vec![]);
+    app.act("Preview");
+    draw(&mut app, &ctx, vec![]);
+    let cache = app.preview_cache.as_ref().unwrap().as_ptr();
+    app.preview_page = app.layout.pages - 1;
+    draw(&mut app, &ctx, vec![]);
+    assert_eq!(cache, app.preview_cache.as_ref().unwrap().as_ptr());
+    app.proof = false;
+    app.insert("Fresh ", false, false);
+    assert!(app.preview_cache.is_none());
+    app.act("Preview");
+    draw(&mut app, &ctx, vec![]);
+    assert!(
+        app.preview_cache
+            .as_ref()
+            .unwrap()
+            .iter()
+            .flatten()
+            .any(|row| row.2.starts_with("Fresh "))
+    );
+}
+
 fn draw(app: &mut Studio, ctx: &Context, events: Vec<Event>) {
     let _ = ctx.run(
         RawInput {

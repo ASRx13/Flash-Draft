@@ -138,7 +138,7 @@ fn conflicts_and_review() {
     app.panel.msg = "Test message".into();
     app.discussion(true).unwrap();
     app.discussion(false).unwrap();
-    assert!(app.panel.thread.contains("Test message"));
+    assert_eq!(app.review.messages[0].body, "Test message");
     assert_eq!(fs::read(&path).unwrap(), data);
     let f = fs::File::options().write(true).open(&path).unwrap();
     f.set_modified(app.stamp.unwrap() + Duration::from_secs(60))

@@ -128,7 +128,7 @@ impl Studio {
                                 ui.label("Display name for shared-folder comments");
                                 ui.add(TextEdit::singleline(&mut p.review_name).hint_text("Defaults to writer’s name"));
                                 ui.checkbox(&mut p.notify, "Indicate new comments while reviewing");
-                                ui.weak("These preferences apply to the existing shared-folder discussion.");
+                                ui.weak("Join a shared draft under Tools → Collaborate. Only the writer can publish while the writing lock is held.");
                             }
                             7 => {
                                 ui.label("Custom quick actions");
@@ -145,7 +145,7 @@ impl Studio {
                                 ui.weak("F3 normally finds the next match. This shortcut takes priority if you assign another action.");
                             }
                             _ => {
-                                ui.label(bold("Flash Draft 0.5"));
+                                ui.label(bold(format!("Flash Draft {VERSION}")));
                                 ui.label("Windows x64   •   Rust and egui");
                                 ui.label("Independent screenplay editor. MIT licensed. Third-party libraries retain their own licenses.");
                                 ui.label(format!("User data\n{}", self.store.base.display()));

@@ -139,7 +139,10 @@ impl Studio {
         })
     }
     pub fn print_preview(&mut self, ctx: &Context) {
-        let pages = print::pages(&self.doc, &self.layout, None);
+        let pages = self
+            .preview_cache
+            .take()
+            .unwrap_or_else(|| print::pages(&self.doc, &self.layout, None));
         let count = pages.len();
         self.preview_page = self.preview_page.min(count - 1);
         TopBottomPanel::top("preview bar").show(ctx, |ui| {
@@ -219,5 +222,8 @@ impl Studio {
                     }
                 }
             });
+        if self.proof {
+            self.preview_cache = Some(pages);
+        }
     }
 }

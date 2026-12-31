@@ -23,6 +23,7 @@
 .flash-data/
 *.flash
 *.flash.review.jsonl
+*.flash.writer.lock
 *.fdx
 *.fdxt
 *.fountain

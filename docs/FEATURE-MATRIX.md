@@ -1,6 +1,6 @@
-# Flash Draft 0.5 feature audit
+# Flash Draft 0.8 feature audit
 
-This audit covers the Windows editor through phase 5. The ribbon test enumerates the ten tabs, checks this inventory and opens the in-app commands on an isolated draft. It skips the operating system actions listed below. Opening a dialog verifies its route. It does not verify every control in it.
+This audit covers the Windows editor through the 0.8 release candidate. The ribbon test enumerates the ten tabs, checks this inventory and opens the in-app commands on an isolated draft. It skips the operating system actions listed below. Opening a dialog verifies its route. It does not verify every control in it.
 
 | Evidence | Meaning |
 | --- | --- |
@@ -39,12 +39,17 @@ This audit covers the Windows editor through phase 5. The ribbon test enumerates
 | `Assistant`, `Spelling`, `Sprint`, `Read`, `Stop` | Tested / Manual | Format Assistant checks seven rules. Try the timer, installed Windows dictionaries and local speech voices on the destination PC. |
 | `Reports`, `Cast`, `Locations`, `Notes`, `Tags`, `Statistics` | Screen | The report selector also includes individual characters and scenes. Inspect long reports before printing or sharing. |
 | `Revisions`, `Track`, `Previous`, `Next`, `Clear Marks`, `Lock Pages` | Tested / Screen | Revision sets, paragraph marks, page tints and fixed page starts with lettered overflow. Clearing marks requests confirmation and a snapshot. Verify complex deletions and production numbering before distributing revised pages. |
-| `Collaborate` | Tested locally / Manual | A local comment round trip leaves the project unchanged. Shared-folder messaging requires access to the same review file. Two-person synchronization and live coediting are outside this audit. |
+| `Collaborate` | Tested / Manual | Two Windows processes verify comments, replies, exclusive saving, stale-draft detection, dirty-reload protection and handoff. Shared-drive latency and file locks on two machines still need verification. Edits publish on save. |
+
+## Release checks
+
+- [Windows setup and upgrades](RELEASE.md) use the same executable as the portable ZIP. The installer is per-user and offers optional desktop and Open With integration.
+- Navigator rows are rendered on demand, the outline uses a paragraph index and preview pages are cached until edits invalidate them.
 
 ## Additional checks
 
 - Quick access uses the same save, undo, redo, preferences, theme, sprint and discussion commands. The editor context menu reuses clipboard, styles, notes and paragraph types. The element selector and character report have separate routes.
 - The [keyboard reference](../README.md#writing) lists editing keys. Tests exercise typing, Enter, Tab, navigation, a remapped function key, Ctrl shortcuts, undo, IME commit and grapheme deletion. Check alternate keyboard layouts and native IME candidate windows on real devices.
-- The Windows self-test captures the welcome screen, tutorial, Start Center, preferences, blank editor, multilingual preview, board, cards, revision sets and reports. Its temporary profile is separate from writer data.
+- The Windows self-test captures the welcome screen, tutorial, Start Center, preferences, blank editor, multilingual preview, board, cards, revision sets, collaboration and reports. Its temporary profile is separate from writer data.
 - Hindi, Tamil, Telugu, Malayalam, Kannada and Bengali samples exercise glyph shaping, line boundaries and PDF outlines. Review mixed-language text, fallback fonts, complex styling and printed output with native readers. Right-to-left layout and OCR are outside this build.
 - A recovery copy is local and periodic. A power loss before the next write can lose recent keystrokes. Keep a separate backup of important work. Shared, removable and cloud-synced storage warrant additional failure testing.

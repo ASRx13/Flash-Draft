@@ -40,66 +40,6 @@ impl Studio {
             Err(e) => self.notice = e.to_string(),
         }
     }
-    pub fn discussion(&mut self, post: bool) -> Res<()> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-        let log = path.with_extension("flash.review.jsonl");
-        if !post && !log.exists() {
-            self.panel.thread.clear();
-            return Ok(());
-        }
-        if log.is_symlink() {
-            return Err("Invalid review file.".into());
-        }
-        let mut f = fs::OpenOptions::new()
-            .read(true)
-            .append(post)
-            .create(post)
-            .open(&log)?;
-        if post {
-            f.try_lock()?
-        } else {
-            f.try_lock_shared()?
-        }
-        if f.metadata()?.len() > 4000000 {
-            return Err("Archive this conversation to make room.".into());
-        }
-        if post {
-            let name = self.panel.author.trim();
-            let msg = self.panel.msg.trim();
-            if msg.is_empty() || name.is_empty() {
-                return Err("Add a name and message.".into());
-            }
-            writeln!(
-                f,
-                "{}",
-                serde_json::json!({"author":name,"body":msg,"page":self.layout.page(self.cur.0)})
-            )?;
-            f.flush()?;
-            self.panel.msg.clear();
-        }
-        use std::io::{Read, Seek};
-        f.rewind()?;
-        let mut s = String::new();
-        f.read_to_string(&mut s)?;
-        let previous = self.panel.thread.len();
-        self.panel.thread.clear();
-        for line in s.lines() {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
-                self.panel.thread += &format!(
-                    "{}    •    p. {}\n{}\n\n",
-                    v["author"].as_str().unwrap_or("Writer"),
-                    v["page"],
-                    v["body"].as_str().unwrap_or("")
-                )
-            }
-        }
-        if !post && self.store.prefs.notify && self.panel.thread.len() > previous {
-            self.notice = "New review messages".into()
-        }
-        Ok(())
-    }
     pub fn search(&mut self, all: bool, rename: bool) {
         let q = self.panel.find.clone();
         if q.is_empty() {
@@ -660,34 +600,23 @@ impl Studio {
                         }
                     });
                 }
-                "Collaborate" => {
-                    ui.label("Shared-folder discussion. Messages are stored in a readable file beside the project. Coordinate script edits separately.");
-                    if self.path.is_none() {
-                        if ui.button("Save project first").clicked() {
-                            self.save("flash", false);
-                        }
-                    } else {
-                        if self.last_read.elapsed() > Duration::from_secs(3) {
-                            if let Err(e) = self.discussion(false) {
-                                self.notice = e.to_string()
-                            }
-                            self.last_read = Instant::now()
-                        }
-                        ScrollArea::vertical().max_height(222.).stick_to_bottom(true).show(ui, |ui| {
-                            ui.label(&self.panel.thread);
-                        });
-                        ui.add(TextEdit::singleline(&mut self.panel.author).hint_text("Your name"));
-                        ui.add(TextEdit::multiline(&mut self.panel.msg).hint_text("Write a message…"));
-                        if ui.button("Send").clicked()
-                            && let Err(e) = self.discussion(true)
-                        {
-                            self.notice = e.to_string()
-                        }
-                    }
-                }
+                "Collaborate" => self.review_ui(ui),
                 "About" => {
-                    ui.label("Flash Draft 0.5   •   Native Windows edition");
+                    ui.label(format!("Flash Draft {VERSION}   •   Native Windows edition"));
                     ui.label("An independent Rust screenplay editor. Use .flash for the complete project and export copies to exchange drafts.");
+                    ui.separator();
+                    ui.label(bold("Support"));
+                    ui.label(format!("Version {}   •   Windows x64",env!("CARGO_PKG_VERSION")));
+                    let last=fs::read_to_string(self.store.base.join("Logs/last-panic.txt")).ok();
+                    if let Some(report)=last {ui.label("Most recent local crash report");ui.monospace(report);}
+                    ui.label("Diagnostic summaries omit project text, names and file paths.");
+                    if ui.button("Copy diagnostic summary").clicked(){
+                        ui.ctx().copy_text(format!("Flash Draft {} | Windows {} | UI {:.0}% | Recovery {} | Backup retention {}",env!("CARGO_PKG_VERSION"),std::env::consts::ARCH,self.store.prefs.scale*100.,self.store.session.is_some(),self.store.prefs.keep));
+                    }
+                    ui.horizontal_wrapped(|ui|{
+                        ui.hyperlink_to("Release downloads","https://github.com/ASRx13/Flash-Draft/releases");
+                        ui.hyperlink_to("Report an issue","https://github.com/ASRx13/Flash-Draft/issues");
+                    });
                 }
                 "Shortcuts" => {
                     for (k, t) in [
@@ -843,6 +772,17 @@ impl Studio {
                 "Revisions" => {
                     self.panel("");
                     self.dark = true;
+                    let path = self.store.base.join("Practice.flash");
+                    self.store.save(&path, false, &self.doc).unwrap();
+                    self.open(path);
+                    self.act("Collaborate");
+                    self.panel.author = "Mira".into();
+                    self.panel.msg = "Could we hear the signal before the light comes on?".into();
+                    self.discussion(true).unwrap();
+                    self.panel.author = "Sam".into();
+                }
+                "Collaborate" => {
+                    self.panel("");
                     self.view = View::Reports
                 }
                 _ => {

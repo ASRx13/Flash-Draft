@@ -526,6 +526,7 @@ pub struct Line {
 }
 #[derive(Default)]
 pub struct Layout {
+    pub outlines: Vec<usize>,
     pub labels: Vec<String>,
     pub markers: Vec<(usize, f32, String)>,
     pub lines: Vec<Line>,
@@ -539,6 +540,28 @@ pub struct Layout {
 }
 pub fn wrap(s: &str, width: usize) -> Vec<(usize, usize)> {
     use unicode_segmentation::UnicodeSegmentation;
+    // ASCII screenplay text is fixed-pitch. Skip building the grapheme table.
+    if s.is_ascii() && !s.contains('\r') {
+        let width = width.max(1);
+        if s.len() <= width {
+            return vec![(0, s.len())];
+        }
+        let mut rows = Vec::new();
+        let mut start = 0;
+        while start < s.len() {
+            let mut end = (start + width).min(s.len());
+            if end < s.len()
+                && let Some(at) = s.as_bytes()[start..end]
+                    .iter()
+                    .rposition(|b| (*b as char).is_whitespace())
+            {
+                end = start + at + 1;
+            }
+            rows.push((start, end));
+            start = end;
+        }
+        return rows;
+    }
     let mut a = 0;
     let mut rows = Vec::new();
     let mut data = vec![];
@@ -684,6 +707,7 @@ pub fn layout(d: &Doc) -> Layout {
         }
         if k >= 12 {
             level = k - 12;
+            l.outlines.push(i);
         }
         let paired = columns[i] != 0;
         let rules = &d.elements[k];
@@ -701,16 +725,22 @@ pub fn layout(d: &Doc) -> Layout {
                 ),
             }
         };
-        let mut rows = vec![];
+        let mut rows = if p.anchors.is_empty() {
+            wrap(&p.text, w)
+        } else {
+            vec![]
+        };
         let mut start = 0;
-        for stop in p.anchors.iter().map(|t| t.0).chain([p.len()]) {
-            if stop > start && stop <= p.len() {
-                rows.extend(
-                    wrap(&p.part(start, stop), w)
-                        .into_iter()
-                        .map(|(a, b)| (start + a, start + b)),
-                );
-                start = stop
+        if !p.anchors.is_empty() {
+            for stop in p.anchors.iter().map(|t| t.0).chain([p.len()]) {
+                if stop > start && stop <= p.len() {
+                    rows.extend(
+                        wrap(&p.part(start, stop), w)
+                            .into_iter()
+                            .map(|(a, b)| (start + a, start + b)),
+                    );
+                    start = stop
+                }
             }
         }
         if rows.is_empty() {

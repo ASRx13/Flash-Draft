@@ -1,6 +1,10 @@
-# Flash Draft 0.5 for Windows
+# Flash Draft 0.8 for Windows
 
 Flash Draft is an independent native screenplay editor for Windows x64. Write paginated scripts, organize scenes on index cards, plan beats and track revisions.
+
+## Windows packages
+
+Use the per-user Setup wizard or extract the portable ZIP. Both keep your settings under the Windows profile. The [release guide](docs/RELEASE.md) covers installation, upgrading, shared reviews and verification.
 
 ## Build from source
 
@@ -10,12 +14,14 @@ Install stable Rust for Windows x64 MSVC, the Visual Studio C++ build tools and 
 .\build.ps1 -SelfTest
 ```
 
-This runs the tests, builds the editor and captures sample screens. Omit `-SelfTest` to skip the window test and screenshots. The first build downloads the dependencies pinned in Cargo.lock. No private reference files are required.
+Add `-Installer` to build the wizard with Inno Setup. The command above runs the tests, builds the editor and captures sample screens. Omit `-SelfTest` to skip the window test and screenshots. The first build downloads the dependencies pinned in Cargo.lock. No private reference files are required.
 
 | Output | Location |
 | --- | --- |
 | Windows application | `Build/windows/Flash Draft.exe` |
 | Portable package | `Build/windows/Flash-Draft-Windows-x64.zip` |
+| Windows wizard | `Build/windows/Flash-Draft-0.8.0-Setup-x64.exe` |
+| Package hashes | `Build/windows/SHA256SUMS.txt` |
 | Sample screenshots | `Build/previews/` |
 | Compiler output | `Build/cargo/` |
 
@@ -77,4 +83,4 @@ By default, changed drafts get a recovery copy after about five seconds and each
 
 **File → History** saves a snapshot, restores an earlier version or appends an old scene. Restoring backs up the current draft first. Save to keep the result. If a project fails to open, the editor offers a readable backup when it finds one. Moving a project or switching backup folders leaves earlier versions in the previous location. Keep independent backups of important scripts.
 
-**Collaborate** adds messages to a readable `.flash.review.jsonl` file beside the project. Anyone with folder access can read it. Coordinate edits with one writer at a time. The editor checks for external changes when saving. Use **Save As** to keep conflicting drafts separate. Live text merging and cloud synchronization are unavailable.
+**Collaborate** supports page-linked discussions, replies, thread resolution, saved-draft refresh and writer handoff. Both users open the same project on a shared drive that supports file locks. Save to publish. Use **Save As** for an independent copy. The [shared review guide](docs/RELEASE.md#work-with-another-writer) explains the readable sidecar files and limits.

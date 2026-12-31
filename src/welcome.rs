@@ -90,7 +90,7 @@ pub const STEPS: [(&str, &str, &str, &str); 10] = [
     (
         "Collaborate",
         "Review together",
-        "Save a .flash project in a shared folder. Collaborate stores comments next to it. Take turns editing the script. Changes are not merged live.",
+        "Open the same .flash file on a shared drive. Take the editing lock and save to publish edits. Reviewers can comment, reply and load changes.",
         "Show review steps",
     ),
     (
@@ -252,7 +252,7 @@ impl Studio {
                 font("Semibold", if bw < 255. { 21. } else { 26. }),
                 Color32::WHITE,
             );
-            p.text(left + vec2(0., 125.), Align2::LEFT_TOP, "Screenwriting   /   0.5", font("UI", 14.), sub);
+            p.text(left + vec2(0., 125.), Align2::LEFT_TOP, format!("Screenwriting   /   {VERSION}"), font("UI", 14.), sub);
             // Stacked sheets use the same margins and cue indentation as the editor.
             let y = rail.top() + (h * 0.51).max(205.);
             for n in 0..3 {
@@ -546,7 +546,7 @@ impl Studio {
                         go = Some((n, !tried))
                     }
                     if tried && n == 8 {
-                        ui.label("Save  →  Share folder  →  Comment");
+                        ui.label("Share folder → Take editing lock → Publish");
                     }
                     if tried && n == 9 {
                         ui.label("PDF for reading, FDX for exchange");

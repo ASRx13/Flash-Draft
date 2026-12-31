@@ -6,6 +6,7 @@ mod model;
 mod panels;
 mod preferences;
 mod print;
+mod review;
 mod shaping;
 mod spell;
 mod storage;
@@ -25,6 +26,11 @@ use std::{
 };
 const BADGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/window.rgba"));
 const ACCENT: Color32 = Color32::from_rgb(25, 104, 181);
+const VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION_MAJOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_MINOR")
+);
 fn rgb(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
@@ -73,6 +79,9 @@ fn bold(t: impl ToString) -> RichText {
     RichText::new(t.to_string()).font(font("Semibold", 14.))
 }
 fn main() -> eframe::Result {
+    if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--self-test")) {
+        storage::install_panic_log();
+    }
     let icon = IconData {
         width: 128,
         height: 128,
@@ -109,7 +118,6 @@ struct Panel {
     replace: String,
     author: String,
     msg: String,
-    thread: String,
     check: usize,
     enabled: [bool; 7],
     beat: usize,
@@ -119,6 +127,8 @@ struct Panel {
 }
 type Snapshot = (Doc, Pos, Pos);
 struct Studio {
+    review: review::Review,
+    preview_cache: Option<Vec<print::Page>>,
     store: storage::Storage,
     start: welcome::Start,
     tour: Option<welcome::Tour>,
@@ -168,7 +178,6 @@ struct Studio {
     preedit: String,
     context: bool,
     voice: Option<std::process::Child>,
-    last_read: Instant,
 }
 impl Studio {
     fn new(ctx: &Context) -> Self {
@@ -185,6 +194,9 @@ impl Studio {
         ctx.set_style(style);
         let args = std::env::args_os().nth(1);
         let preview = cfg!(test) || args.as_deref() == Some(std::ffi::OsStr::new("--self-test"));
+        if preview {
+            ctx.style_mut(|s| s.animation_time = 0.001);
+        }
         let store = storage::Storage::init(preview);
         let prefs = store.prefs.clone();
         let mut app = Self {
@@ -245,7 +257,8 @@ impl Studio {
             preedit: String::new(),
             context: false,
             voice: None,
-            last_read: Instant::now(),
+            review: Default::default(),
+            preview_cache: None,
         };
         app.apply_prefs(ctx);
         if !preview {
@@ -312,6 +325,7 @@ impl Studio {
         self.typing = typing.then(Instant::now);
     }
     fn changed(&mut self) {
+        self.preview_cache = None;
         for p in &mut self.doc.paragraphs {
             if !p.anchors.is_empty() || !p.runs.is_empty() {
                 let n = p.len();
@@ -377,7 +391,8 @@ impl Studio {
         self.redo.clear();
         self.layout = layout(&self.doc);
         self.link = None;
-        self.panel.thread.clear();
+        self.review = Default::default();
+        self.preview_cache = None;
         self.panel.msg.clear();
         self.filter.clear();
         self.panel.find.clear();
@@ -494,8 +509,7 @@ impl Studio {
             return false;
         }
         let r = if fmt == "flash" {
-            self.store
-                .save(&p, self.path.as_ref() == Some(&p), &self.doc)
+            self.save_project(&p)
         } else {
             self.export_bytes(fmt)
                 .and_then(|bytes| files::write(&p, &bytes))
@@ -508,6 +522,11 @@ impl Studio {
             Ok(()) => {
                 self.notice = format!("Saved {}", p.display());
                 if fmt == "flash" {
+                    if self.path.as_ref() != Some(&p) {
+                        self.review = Default::default();
+                        self.review.active = self.panel.name == "Collaborate";
+                        self.panel.msg.clear();
+                    }
                     self.stamp = modified(&p);
                     self.remember(&p);
                     self.path = Some(p);
@@ -575,6 +594,9 @@ impl Studio {
                     self.store.warning = format!("Recovery failed • {e}")
                 }
             }
+        }
+        if self.tour.is_none() {
+            self.poll_review();
         }
         if self.dark != ctx.style().visuals.dark_mode {
             self.visuals(ctx)

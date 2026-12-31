@@ -159,6 +159,29 @@ fn lock(path: &Path) -> Option<fs::File> {
     f.try_lock().ok()?;
     Some(f)
 }
+// Log only the most recent Rust panic location, never the payload or document.
+pub fn install_panic_log() {
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let root = PathBuf::from(base).join("FlashDraft/Logs");
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(loc) = info.location() {
+            let module = loc.file().rsplit(['/', '\\']).next().unwrap_or("unknown");
+            let log = format!(
+                "Flash Draft {}\nTime (Unix ms) {}\nRust panic in {} at line {}\n",
+                env!("CARGO_PKG_VERSION"),
+                now(),
+                module,
+                loc.line()
+            );
+            let _ = fs::create_dir_all(&root);
+            let _ = files::write(&root.join("last-panic.txt"), log.as_bytes());
+        }
+        default_hook(info);
+    }));
+}
 pub struct Storage {
     pub base: PathBuf,
     pub recovery: PathBuf,

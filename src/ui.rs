@@ -279,6 +279,12 @@ impl Studio {
                 self.draft_settings = self.store.prefs.clone();
                 self.panel(a)
             }
+            "Collaborate" => {
+                self.panel(a);
+                self.review.active = true;
+                self.review.last = None;
+                self.review.unread = false;
+            }
             "Tutorial" => self.start_tour(),
             "History" => {
                 self.store.versions();
@@ -569,7 +575,8 @@ impl Studio {
                     if ui.button(icon("Preferences", 15.)).on_hover_text("Preferences").clicked() {
                         cmd = Some("Preferences")
                     }
-                    let review = ui.button(" Collaborate ");
+                    let label=if self.review.updated{"New draft"}else if self.review.unread{"New comments"}else if self.review.writer.is_some(){"Writing • Review"}else{"Collaborate"};
+                    let review = ui.button(label).on_hover_text("Share feedback and hand off writing");
                     ctx.data_mut(|d| d.insert_temp(Id::new(("tour", "Collaborate")), review.rect));
                     if review.clicked() {
                         cmd = Some("Collaborate")
@@ -825,18 +832,22 @@ impl Studio {
                     for (name, &(i, n, w)) in &self.layout.cast {
                         rows.push((i, name.clone(), format!("{n} cues    {w} words")))
                     }
+                } else if self.nav_tab == 0 {
+                    for &i in &self.layout.scenes {
+                        let p = &self.doc.paragraphs[i];
+                        rows.push((
+                            i,
+                            p.shown(),
+                            if p.summary.is_empty() {
+                                format!("Scene {}", rows.len() + 1)
+                            } else {
+                                p.summary.clone()
+                            },
+                        ));
+                    }
                 } else {
                     for (i, p) in self.doc.paragraphs.iter().enumerate() {
                         match self.nav_tab {
-                            0 if p.k() == 1 => rows.push((
-                                i,
-                                p.shown(),
-                                if p.summary.is_empty() {
-                                    format!("Scene {}", rows.len() + 1)
-                                } else {
-                                    p.summary.clone()
-                                },
-                            )),
                             2 if p.notes().next().is_some() => {
                                 rows.push((i, p.notes().next().unwrap().clone(), p.text.clone()))
                             }
@@ -847,14 +858,18 @@ impl Studio {
                 }
                 let current = rows.iter().rev().find(|r| r.0 <= self.cur.0).map(|r| r.0);
                 let q = self.filter.to_lowercase();
+                if !q.is_empty() {
+                    rows.retain(|(_, title, sub)| {
+                        format!("{title} {sub}").to_lowercase().contains(&q)
+                    });
+                }
                 ScrollArea::vertical()
+                    .id_salt(("navigator", self.nav_tab))
                     .max_height(ui.available_height() - 39.)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for (n, (i, title, sub)) in rows.iter().enumerate() {
-                            if !format!("{title} {sub}").to_lowercase().contains(&q) {
-                                continue;
-                            }
+                    .show_rows(ui, 52., rows.len(), |ui, range| {
+                        for n in range {
+                            let (i, title, sub) = &rows[n];
                             let (r, res) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), 52.),
                                 Sense::click(),
@@ -928,7 +943,7 @@ impl Studio {
                             p.text(
                                 r.right_top() + vec2(-3., 7.),
                                 Align2::RIGHT_TOP,
-                                self.layout.page(*i),
+                                &self.layout.labels[self.layout.page(*i) - 1],
                                 font("UI", 11.),
                                 ui.visuals().text_color(),
                             );
