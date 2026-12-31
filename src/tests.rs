@@ -95,7 +95,7 @@ fn native_project() {
     assert_eq!(d.paragraphs, other.paragraphs);
     assert_eq!(d.beats[1].links, other.beats[1].links);
     write(&path, b"{}").unwrap();
-    assert_eq!(load(&path).unwrap().paragraphs.len(), 1);
+    assert!(load(&path).is_err());
 }
 #[test]
 fn full_script() {

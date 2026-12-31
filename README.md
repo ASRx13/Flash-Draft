@@ -1,4 +1,4 @@
-# Flash Draft 0.3 for Windows
+# Flash Draft 0.5 for Windows
 
 Flash Draft is an independent native screenplay editor for Windows x64. Write paginated scripts, organize scenes on index cards, plan beats and track revisions.
 
@@ -19,11 +19,15 @@ This runs the tests, builds the editor and captures sample screens. Omit `-SelfT
 | Sample screenshots | `Build/previews/` |
 | Compiler output | `Build/cargo/` |
 
-The build creates these directories as needed. You can move the entire Build folder elsewhere. Close the editor first and save any work because recovery files live beside the executable.
+The build creates these directories as needed. You can move the entire Build folder elsewhere. Close the editor first. The application stores settings, recovery and backups separately from the build. The [feature audit](docs/FEATURE-MATRIX.md) describes coverage and manual checks.
 
 ## Getting started
 
-Open **Flash Draft.exe** in a writable folder. This standalone x64 app uses Rust, egui and the system graphics driver. It needs no local server, WebView2, Node.js, Rust installation or Final Draft installation to run. It starts with a short original example called *The Last Signal*. Press **Ctrl+N** for a blank screenplay or **Ctrl+O** to import a script. You can also drag a file into the window or onto the executable in Explorer.
+Open **Flash Draft.exe** on Windows x64. The standalone editor uses the system graphics driver and installed fonts. You can run it without installing the Rust toolchain.
+
+On first launch, choose a theme and optionally enter a writer’s name. Take the ten-step guided tour or skip it. Both choices leave you on a blank screenplay. The gray scene-heading hint disappears as you type. **Help → Tutorial** replays the tour without changing your draft. **Help → Example** opens *The Last Signal* on request.
+
+On subsequent launches the Start Center offers a new screenplay, Short Film and Television templates, recent projects and Open. Disable it in **Preferences → General** if you prefer a blank page. An abandoned recovery file takes priority at startup. You can also open a file by dragging it onto the window or the executable in Explorer.
 
 ## Writing
 
@@ -41,18 +45,36 @@ Type a scene heading and press Enter for action. Press Tab on a new action line 
 | Ctrl+M | Add or edit ScriptNotes |
 | Ctrl+F / F3 / Ctrl+G | Find and replace, next result, go to page |
 | Ctrl+Z / Y | Undo and redo |
-| F7 | Windows English spelling check |
+| F1 / F2 / F3 / F4 | ScriptNote, Beat Board, find next, preview by default. Change them in Preferences → Shortcuts. |
+| F7 | Windows spelling check using the selected language pack |
 | Ctrl+P | Windows print dialog, including Microsoft Print to PDF if installed |
 | F11 / Esc | Focus mode, exit |
 
 **Scene View** and **Index Cards** show the same scenes in two layouts. Edit a synopsis, double-click to navigate, or drag a card to reorder a scene with its contents. **Beat Board** stores ideas separately. Double-click a beat to change its text, color or page goals. Drag its corner to resize. Right-click to link it to another beat or convert it into a scene. Use **Insert** for outlines. **View** includes night mode and independent scrolling in split views sharing one selection.
 
-**Tools** includes the seven-rule Format Assistant, sprint timer, read-aloud and printable reports. Speech uses local Windows PowerShell and System.Speech, with script text delivered on standard input. Spelling uses the installed Windows en-US checker. **Production** provides revision sets, paragraph marks, page tinting, scene numbers and tags. Compare shows added and removed paragraph text. It ignores moves and style-only changes.
+**Tools** includes the seven-rule Format Assistant, sprint timer, read-aloud and printable reports. Speech uses local Windows PowerShell and System.Speech, with script text delivered on standard input. Choose an installed language in **Preferences → Proofing**. Add personal dictionary terms or enable a small set of English typing corrections. **Production** provides revision sets, paragraph marks, page tinting, scene numbers and tags. Compare shows added and removed paragraph text. It ignores moves and style-only changes.
 
-## Keep a master copy
+## Page layout and exchange
 
-- Use **.flash** for the editable project. The first instance writes a recovery file to .flash-data beside the executable after about a second of inactivity. Save or discard clears recovery. Keep separate versions for backup. If another instance owns recovery, save manually.
-- Open FDX or FDXT and export a new FDX through **File**. Preserve your original. The tested subset covers screenplay elements, inline styles, dual dialogue, notes, beat links, page goals, revision metadata and basic title information. Note positions are mapped to paragraphs. Complex title layouts, custom element rules, tags, alternative dialogue, images, exact revision ranges, locks and unsupported metadata may be lost in FDX. Exported files have been read back here but have not been validated in the commercial editor.
-- Fountain and plain text imports estimate paragraph types. PDF import detects the PDF signature even with an FDX extension. It extracts selectable text and estimates elements. Review line breaks, character names and formatting before reuse. Scanned pages need OCR. The file import limit is 64 MiB.
-- Print using Letter paper. Pagination approximates a 12-point Courier grid. Long paired speeches may stack. Font fallback, complex scripts, right-to-left text and multilingual input need additional testing. Production page locking, inline images, a thesaurus and a full change history are outside this build.
-- **Collaborate** adds messages to a plaintext .flash.review.jsonl file beside a saved project when you choose Send. Anyone with folder access can read it. Use one script editor at a time. This is shared-folder discussion with a modified-time check on project saves. There is no live text merging or cloud service.
+Use **Document → Page Setup** to adjust spacing, add headers and footers with `{page}` and `{title}`, set a watermark or highlight a character. **Production → Lock Pages** keeps existing page starts with lettered overflow pages. Unlock to repaginate or reorder scenes. **File → Preview** shows the script on Letter paper. Choose **File → PDF** to save directly or **Print** for a Windows printer.
+
+- Keep the editable master in **.flash** and preserve any original imported files. **File** exports FDX, FDXT, Fountain and plain text. In Reports, TXT and Print apply to the report.
+- FDX and FDXT support a subset of script elements, inline styles, element settings, dual dialogue, notes, alternate lines, beats, page goals, revisions, page starts, header and footer text and basic title information. Complex title layouts, images, tags, exact revision ranges and other metadata can change or be lost. Check exported copies in the recipient’s application.
+- Fountain, TXT and selectable-text PDF imports infer paragraph types. A PDF with an FDX extension is detected from its contents. Scanned documents need OCR. The input limit is 64 MiB.
+- The editor uses Windows Nirmala UI to shape supported Indian scripts. Direct PDF export draws complex lines as vector outlines with Unicode metadata. Text selection depends on the reader. Inspect multilingual and long dual-dialogue pages before sharing.
+
+## Protect your work
+
+Save regularly with **Ctrl+S**. Flash Draft keeps local preferences and recovery data under `%LOCALAPPDATA%\FlashDraft`. The portable executable uses the same Windows profile when moved.
+
+| Folder | Purpose |
+| --- | --- |
+| `Settings` | Writer, appearance, proofing, shortcuts and recent files |
+| `Recovery` and `Autosave` | Separate recovery slots for concurrent windows and the previous autosave |
+| `Backups` | Rotating project snapshots grouped by the full project path |
+
+By default, changed drafts get a recovery copy after about five seconds and each project keeps up to 15 versions. Adjust these in **Preferences → Saving**. Saving or deliberately discarding your changes clears the current recovery slot. A readable legacy recovery beside the executable can be imported once. Recovered drafts open as unsaved copies.
+
+**File → History** saves a snapshot, restores an earlier version or appends an old scene. Restoring backs up the current draft first. Save to keep the result. If a project fails to open, the editor offers a readable backup when it finds one. Moving a project or switching backup folders leaves earlier versions in the previous location. Keep independent backups of important scripts.
+
+**Collaborate** adds messages to a readable `.flash.review.jsonl` file beside the project. Anyone with folder access can read it. Coordinate edits with one writer at a time. The editor checks for external changes when saving. Use **Save As** to keep conflicting drafts separate. Live text merging and cloud synchronization are unavailable.

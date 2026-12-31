@@ -80,6 +80,7 @@ pub struct P {
     pub color: usize,
     pub runs: Vec<(usize, String)>,
     pub extra_notes: Vec<String>,
+    pub anchors: Vec<(usize, usize)>,
 }
 impl P {
     pub fn new(k: usize, t: &str) -> Self {
@@ -203,6 +204,12 @@ pub struct Set {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Doc {
+    pub header: String,
+    pub footer: String,
+    pub watermark: String,
+    pub highlight: String,
+    pub line_spacing: f32,
+    pub locked: bool,
     pub elements: Vec<Element>,
     pub title: String,
     pub author: String,
@@ -240,6 +247,12 @@ impl Default for Doc {
         })
         .collect();
         Self {
+            header: String::new(),
+            footer: String::new(),
+            watermark: String::new(),
+            highlight: String::new(),
+            line_spacing: 1.,
+            locked: false,
             elements: defaults(),
             title: "Untitled".into(),
             author: String::new(),
@@ -364,6 +377,33 @@ impl Doc {
             self.paragraphs[i].revision = self.active_set.clone()
         }
     }
+    pub fn highlighted(&self, i: usize) -> bool {
+        if self.highlight.is_empty() || !matches!(self.paragraphs[i].k(), 3..=5) {
+            return false;
+        }
+        self.paragraphs[..=i]
+            .iter()
+            .rev()
+            .find(|p| !matches!(p.k(), 4 | 5))
+            .is_some_and(|p| p.k() == 3 && p.name() == self.highlight)
+    }
+    pub fn page_lock(&mut self, l: &Layout, lock: bool) {
+        self.locked = lock;
+        for p in &mut self.paragraphs {
+            p.anchors.clear()
+        }
+        if lock {
+            let mut page = 0;
+            for line in &l.lines {
+                if line.page > page {
+                    self.paragraphs[line.i]
+                        .anchors
+                        .push((line.a, line.page + 1));
+                    page = line.page;
+                }
+            }
+        }
+    }
     pub fn selection(&self, a: Pos, b: Pos) -> String {
         (a.0..=b.0)
             .map(|i| {
@@ -378,6 +418,24 @@ impl Doc {
     pub fn replace(&mut self, a: Pos, b: Pos, text: &str, enter: bool) -> Pos {
         let mut p = self.paragraphs[a.0].clone();
         let end = &self.paragraphs[b.0];
+        p.anchors.retain(|&(j, _)| j <= a.1);
+        let after: Vec<_> = end
+            .anchors
+            .iter()
+            .copied()
+            .filter(|&(j, _)| j >= b.1 && (a.0 != b.0 || j > a.1))
+            .collect();
+        // Keep the next locked boundary when deleting across a page.
+        let removed = self.paragraphs[a.0..=b.0]
+            .iter()
+            .enumerate()
+            .flat_map(|(off, q)| {
+                q.anchors
+                    .iter()
+                    .filter(move |(j, _)| (a.0 + off, *j) > a && (a.0 + off, *j) < b)
+            })
+            .map(|t| t.1)
+            .max();
         let suffix = end.part(b.1, usize::MAX);
         let tail: Vec<_> = (b.1..end.len()).map(|j| end.fmt(j).to_owned()).collect();
         let start = p.part(0, a.1);
@@ -411,6 +469,11 @@ impl Doc {
         let n = group.len();
         let last = group.last_mut().unwrap();
         let cursor = (a.0 + n - 1, last.len());
+        if let Some(num) = removed {
+            last.anchors.push((cursor.1, num))
+        }
+        last.anchors
+            .extend(after.into_iter().map(|(j, num)| (cursor.1 + j - b.1, num)));
         last.text += &suffix;
         styles.extend(tail);
         last.set_runs(styles);
@@ -463,6 +526,7 @@ pub struct Line {
 }
 #[derive(Default)]
 pub struct Layout {
+    pub labels: Vec<String>,
     pub markers: Vec<(usize, f32, String)>,
     pub lines: Vec<Line>,
     pub starts: Vec<usize>,
@@ -474,18 +538,43 @@ pub struct Layout {
     pub tint: BTreeMap<usize, [u8; 3]>,
 }
 pub fn wrap(s: &str, width: usize) -> Vec<(usize, usize)> {
-    let v: Vec<_> = s.chars().collect();
+    use unicode_segmentation::UnicodeSegmentation;
     let mut a = 0;
-    let mut rows = vec![];
-    while a < v.len() {
-        let mut b = (a + width).min(v.len());
-        if b < v.len()
-            && let Some(j) = (a..b).rev().find(|&i| v[i].is_whitespace())
-        {
-            b = j + 1;
+    let mut rows = Vec::new();
+    let mut data = vec![];
+    let mut count = 0;
+    let offsets = if crate::shaping::complex(s) {
+        Some(crate::shaping::offsets(s))
+    } else {
+        None
+    };
+    for g in s.graphemes(true) {
+        let a = count;
+        count += g.chars().count();
+        data.push((
+            count,
+            g.trim().is_empty(),
+            offsets.as_ref().map_or(1., |v| (v[count] - v[a]) / 9.6),
+        ))
+    }
+    while a < data.len() {
+        let mut end = a;
+        let mut used = 0.;
+        let mut space = None;
+        while end < data.len() && (end == a || used + data[end].2 <= width as f32 + 0.001) {
+            used += data[end].2;
+            if data[end].1 {
+                space = Some(end + 1)
+            }
+            end += 1
         }
-        rows.push((a, b));
-        a = b;
+        if end < data.len()
+            && let Some(b) = space
+        {
+            end = b
+        }
+        rows.push((if a == 0 { 0 } else { data[a - 1].0 }, data[end - 1].0));
+        a = end;
     }
     if rows.is_empty() {
         rows.push((0, 0))
@@ -494,6 +583,10 @@ pub fn wrap(s: &str, width: usize) -> Vec<(usize, usize)> {
 }
 pub fn layout(d: &Doc) -> Layout {
     let mut l = Layout::default();
+    let spacing = d.line_spacing.clamp(1., 1.5);
+    let limit = (54. / spacing).floor() as usize;
+    let mut fixed = BTreeMap::new();
+    fixed.insert(0usize, 1usize);
     let mut row = 0;
     let mut page = 0;
     let mut speaker = String::new();
@@ -528,7 +621,7 @@ pub fn layout(d: &Doc) -> Layout {
                 .sum::<usize>()
         };
         let rows = len(&ps[a..i]).max(len(&ps[i..end]));
-        if rows <= 52 {
+        if rows <= limit - 2 {
             columns[a..i].fill(1);
             columns[i..end].fill(2);
             reserve[a] = rows;
@@ -608,7 +701,28 @@ pub fn layout(d: &Doc) -> Layout {
                 ),
             }
         };
-        let rows = wrap(&p.text, w);
+        let mut rows = vec![];
+        let mut start = 0;
+        for stop in p.anchors.iter().map(|t| t.0).chain([p.len()]) {
+            if stop > start && stop <= p.len() {
+                rows.extend(
+                    wrap(&p.part(start, stop), w)
+                        .into_iter()
+                        .map(|(a, b)| (start + a, start + b)),
+                );
+                start = stop
+            }
+        }
+        if rows.is_empty() {
+            rows.push((0, 0))
+        }
+        if d.locked && p.anchors.iter().any(|a| a.0 == 0) {
+            if row > 0 {
+                page += 1;
+                row = 0
+            }
+            right = None
+        }
         let before = if paired && matches!(k, 4 | 5) || k == 3 && right.is_some() {
             0
         } else {
@@ -626,7 +740,7 @@ pub fn layout(d: &Doc) -> Layout {
                 _ => rows.len().min(2),
             }
         };
-        if row + need > 54 && row > 0 {
+        if row + need > limit && row > 0 {
             page += 1;
             row = 0;
             right = None;
@@ -637,15 +751,26 @@ pub fn layout(d: &Doc) -> Layout {
         l.starts.push(l.lines.len());
         let n = rows.len();
         for (j, (a, b)) in rows.into_iter().enumerate() {
-            let split_speech = k == 5 && !paired && row >= 52 && row + n - j > 54 && j > 0;
+            if d.locked
+                && let Some((_, num)) = p.anchors.iter().rev().find(|t| t.0 == a)
+            {
+                if j != 0 && row > 0 {
+                    page += 1;
+                    row = 0;
+                    right = None
+                }
+                fixed.insert(page, *num);
+            }
+            let split_speech =
+                k == 5 && !paired && row >= limit - 2 && row + n - j > limit && j > 0;
             if split_speech {
                 l.markers
-                    .push((page, 96. + 16. * row as f32, "(MORE)".into()));
+                    .push((page, 96. + 16. * spacing * row as f32, "(MORE)".into()));
                 page += 1;
                 row = 1;
                 right = None;
                 l.markers.push((page, 96., format!("{} (CONT'D)", speaker)));
-            } else if row >= 54 || !paired && row == 53 && j + 2 == n {
+            } else if row >= limit || !paired && row == limit - 1 && j + 2 == n {
                 page += 1;
                 row = 0;
                 right = None;
@@ -660,7 +785,7 @@ pub fn layout(d: &Doc) -> Layout {
                 a,
                 b,
                 x,
-                y: 96. + 16. * row as f32,
+                y: 96. + 16. * spacing * row as f32,
                 page,
                 label: if j + 1 == n {
                     label.clone()
@@ -672,6 +797,19 @@ pub fn layout(d: &Doc) -> Layout {
         }
     }
     l.pages = page + 1;
+    for pg in 0..l.pages {
+        let (&first, &num) = fixed.range(..=pg).next_back().unwrap();
+        let suffix = pg - first;
+        l.labels.push(if !d.locked {
+            (pg + 1).to_string()
+        } else if suffix == 0 {
+            num.to_string()
+        } else if suffix <= 26 {
+            format!("{}{}", num, (64 + suffix as u8) as char)
+        } else {
+            format!("{num}+{suffix}")
+        });
+    }
     l
 }
 impl Layout {

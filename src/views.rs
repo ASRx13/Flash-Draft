@@ -56,7 +56,10 @@ impl Studio {
                     let res = ui.interact(rect, ui.id().with(n), Sense::click_and_drag());
                     let p = &self.doc.paragraphs[i];
                     let ink = ui.visuals().strong_text_color();
-                    let painter = ui.painter_at(rect);
+                    let mut painter = ui.painter_at(rect);
+                    if self.tour.is_some() {
+                        painter.set_fade_to_color(None);
+                    }
                     painter.rect_filled(rect, 4, ui.visuals().panel_fill);
                     painter.rect_filled(
                         Rect::from_min_size(rect.min, vec2(6., rect.height())),
@@ -143,6 +146,10 @@ impl Studio {
         if ui.input(|i| i.pointer.any_released()) {
             self.drag = None
         }
+        if drop.is_some() && self.doc.locked {
+            self.notice = "Unlock pages before moving scenes.".into();
+            drop = None;
+        }
         if let Some((from, to)) = drop
             && from != to
             && from < self.layout.scenes.len()
@@ -178,7 +185,10 @@ impl Studio {
                     (w.max(b.x + b.w + 200.), h.max(b.y + b.h + 200.))
                 });
                 let (r, _) = ui.allocate_exact_size(vec2(w, h) * z, Sense::hover());
-                let canvas = ui.painter_at(r);
+                let mut canvas = ui.painter_at(r);
+                if self.tour.is_some() {
+                    canvas.set_fade_to_color(None);
+                }
                 canvas.rect_filled(
                     r,
                     0,
@@ -332,7 +342,7 @@ impl Studio {
                             b.y = (b.y + v.y).clamp(0., 12000.)
                         }
                         self.dirty = true;
-                        self.saved = Some(Instant::now());
+                        self.saved.get_or_insert_with(Instant::now);
                     }
                 }
             });

@@ -19,6 +19,50 @@ pub fn write(path: &Path, data: &[u8]) -> Res<()> {
     f.persist(path)?;
     Ok(())
 }
+// Keep the native JSON readable by 0.3. A byte checksum detects truncated or altered saves.
+fn checksum(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ *b as u64).wrapping_mul(0x100000001b3)
+    })
+}
+pub fn native_bytes(d: &Doc) -> Res<Vec<u8>> {
+    let data = serde_json::to_string(d)?;
+    if data.len() > 64 * 1024 * 1024 - 128 {
+        return Err("Project exceeds 64 MiB. Keep the original and split this project.".into());
+    }
+    Ok(format!(
+        "{{\"flash05\":\"{:016x}\",{}",
+        checksum(data.as_bytes()),
+        &data[1..]
+    )
+    .into_bytes())
+}
+fn native(s: &str) -> Res<Doc> {
+    let raw = if s.starts_with("{\"flash05\":") {
+        let (signature, tail) = s.split_once(',').ok_or("Incomplete project")?;
+        let data = format!("{{{tail}");
+        if signature != format!("{{\"flash05\":\"{:016x}\"", checksum(data.as_bytes())) {
+            return Err("Damaged project. Open an earlier snapshot from Backups.".into());
+        }
+        data
+    } else {
+        s.to_string()
+    };
+    let value: serde_json::Value = serde_json::from_str(&raw)?;
+    if !value.get("paragraphs").is_some_and(|p| p.is_array()) {
+        return Err("Missing screenplay paragraphs.".into());
+    }
+    let d: Doc = serde_json::from_value(value)?;
+    if d.paragraphs.iter().any(|p| {
+        let len = p.len();
+        p.runs.iter().any(|r| r.0 > len)
+            || p.runs.windows(2).any(|w| w[0].0 >= w[1].0)
+            || p.anchors.iter().any(|v| v.0 > len)
+    }) {
+        return Err("Invalid formatting offsets.".into());
+    }
+    Ok(d)
+}
 pub fn load(path: &Path) -> Res<Doc> {
     if fs::metadata(path)?.len() > 64 * 1024 * 1024 {
         return Err("This document exceeds 64 MiB.".into());
@@ -51,7 +95,7 @@ pub fn load(path: &Path) -> Res<Doc> {
         };
         let s = s.trim_start_matches('\u{feff}');
         match ext(path).as_str() {
-            "flash" => serde_json::from_str(s)?,
+            "flash" => native(s)?,
             "fdx" | "fdxt" => fdx(s)?,
             "fountain" | "txt" => plain(s),
             _ => return Err("Choose a .flash, FDX, FDXT, PDF, Fountain or text document.".into()),
@@ -138,6 +182,72 @@ fn fdx(s: &str) -> Res<Doc> {
     let mut d = Doc::default();
     d.paragraphs.clear();
     let mut ids = std::collections::HashMap::new();
+    let mut alts = std::collections::HashMap::new();
+    for node in root.children().filter(Node::is_element) {
+        match node.tag_name().name() {
+            "ElementSettings" => {
+                if let Some(k) = K.iter().position(|&t| Some(t) == node.attribute("Type")) {
+                    let e = &mut d.elements[k];
+                    for a in node.children().filter(Node::is_element) {
+                        if a.has_tag_name("ParagraphSpec") {
+                            if let (Some(left), Some(right)) = (
+                                a.attribute("LeftIndent")
+                                    .and_then(|f| f.parse::<f32>().ok()),
+                                a.attribute("RightIndent")
+                                    .and_then(|f| f.parse::<f32>().ok()),
+                            ) && left >= 0.
+                                && left <= 7.5
+                                && right > left
+                                && right <= 8.5
+                            {
+                                e.left = left;
+                                e.right = right
+                            }
+                            e.before = (num(a, "SpaceBefore") / 12).min(6);
+                        } else if let Some(n) =
+                            K.iter().position(|&t| Some(t) == a.attribute("ReturnKey"))
+                        {
+                            e.next = n
+                        }
+                    }
+                }
+            }
+            "HeaderAndFooter" => {
+                for part in node.children().filter(Node::is_element) {
+                    let st = part
+                        .descendants()
+                        .filter(|a| a.has_tag_name("Paragraph"))
+                        .map(txt)
+                        .collect::<String>();
+                    if part.has_tag_name("Header") && node.attribute("HeaderVisible") != Some("No")
+                    {
+                        d.header = st.trim().to_owned()
+                    }
+                    if part.has_tag_name("Footer") && node.attribute("FooterVisible") != Some("No")
+                    {
+                        d.footer = st.trim().to_owned()
+                    }
+                }
+            }
+            "MoresAndContinueds" => {
+                if let Some(a) = node
+                    .descendants()
+                    .find_map(|a| a.attribute("AutomaticCharacterContinueds"))
+                {
+                    d.automatic_continued = a == "Yes"
+                }
+            }
+            "AltCollection" => {
+                for a in node.children().filter(|a| a.has_tag_name("Alt")) {
+                    if let Some(p) = a.children().find(|p| p.has_tag_name("Paragraph")) {
+                        alts.insert(num(a, "Id"), txt(p));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     if let Some(r) = root.children().find(|n| n.has_tag_name("Revisions")) {
         let sets: Vec<_> = r
             .children()
@@ -177,6 +287,15 @@ fn fdx(s: &str) -> Res<Doc> {
         };
         if p.k() == 1 && !p.scene_number.is_empty() {
             d.numbers = true;
+        }
+        for id in n.descendants().filter(|c| c.has_tag_name("AltId")) {
+            if let Some(value) = id
+                .text()
+                .and_then(|s| s.parse::<usize>().ok())
+                .and_then(|v| alts.get(&v))
+            {
+                p.alternatives.push(value.clone());
+            }
         }
         p.dual = p.k() == 3
             && n.parent().is_some_and(|a| a.has_tag_name("DualDialogue"))
@@ -238,6 +357,33 @@ fn fdx(s: &str) -> Res<Doc> {
             start
         })
         .collect();
+    for page in root
+        .descendants()
+        .filter(|n| n.has_tag_name("LockedPage") && num(*n, "Deleted") == 0)
+    {
+        let offset = num(page, "Position");
+        let number = num(page, "PageNumber");
+        if number <= 1 || offset == 0 {
+            continue;
+        }
+        let i = ends.partition_point(|x| *x <= offset);
+        if let Some(p) = d.paragraphs.get_mut(i) {
+            let start = if i > 0 { ends[i - 1] } else { 0 };
+            let at = String::from_utf16_lossy(
+                &p.text
+                    .encode_utf16()
+                    .take(offset - start)
+                    .collect::<Vec<_>>(),
+            )
+            .chars()
+            .count()
+            .min(p.len());
+            if at < p.len() || at == 0 {
+                p.anchors.push((at, number));
+                d.locked = true
+            }
+        }
+    }
     for n in root.descendants().filter(|n| n.has_tag_name("ScriptNote")) {
         let off = n
             .attribute("Range")
@@ -324,6 +470,9 @@ pub fn xml(d: &Doc) -> String {
     );
     let mut scene = 0;
     let mut group = false;
+    let mut locked = String::new();
+    let mut alt_xml = String::new();
+    let mut alt_id = 1;
     let mut pos = 0;
     let mut notes = String::new();
     let mut note_id = 0;
@@ -342,6 +491,13 @@ pub fn xml(d: &Doc) -> String {
         {
             s += "<Paragraph><DualDialogue>";
             group = true;
+        }
+        for &(j, num) in &p.anchors {
+            let offset = pos + p.text.chars().take(j).map(char::len_utf16).sum::<usize>();
+            locked += &format!(
+                r#"<LockedPage Deleted="0" LockLevel="0" LevelIndex="{}" PageNumber="{num}" Position="{offset}"/>"#,
+                num.saturating_sub(1)
+            );
         }
         let mut number = String::new();
         if p.k() == 1 {
@@ -376,6 +532,18 @@ pub fn xml(d: &Doc) -> String {
                 start = end;
             }
         }
+        if !p.alternatives.is_empty() {
+            s += r#"<Alts Current="0">"#;
+            for t in &p.alternatives {
+                s += &format!("<AltId>{alt_id}</AltId>");
+                alt_xml += &format!(
+                    r#"<Alt Id="{alt_id}"><Paragraph><Text>{}</Text></Paragraph></Alt>"#,
+                    esc(t)
+                );
+                alt_id += 1;
+            }
+            s += "</Alts>"
+        }
         if !p.summary.is_empty() {
             s += &format!("<SceneProperties Title=\"{}\"/>", esc(&p.summary))
         }
@@ -394,6 +562,32 @@ pub fn xml(d: &Doc) -> String {
         s += "</DualDialogue></Paragraph>"
     }
     s += "</Content>";
+    s += &format!(
+        r#"<HeaderAndFooter HeaderVisible="{}" FooterVisible="{}"><Header><Paragraph><Text>{}</Text></Paragraph></Header><Footer><Paragraph><Text>{}</Text></Paragraph></Footer></HeaderAndFooter>"#,
+        yes(!d.header.is_empty()),
+        yes(!d.footer.is_empty()),
+        esc(&d.header),
+        esc(&d.footer)
+    );
+    for (i, e) in d.elements.iter().enumerate() {
+        s += &format!(
+            r#"<ElementSettings Type="{}"><ParagraphSpec LeftIndent="{:.2}" RightIndent="{:.2}" SpaceBefore="{}"/><Behavior ReturnKey="{}"/></ElementSettings>"#,
+            K[i],
+            e.left,
+            e.right,
+            e.before * 12,
+            K[e.next]
+        );
+    }
+    s += &format!(
+        r#"<MoresAndContinueds><DialogueBreaks AutomaticCharacterContinueds="{}"/></MoresAndContinueds>"#,
+        yes(d.automatic_continued)
+    );
+    if d.locked {
+        s += &format!(
+            r#"<LockedPages><LockedPage Deleted="0" LockLevel="0" LevelIndex="0" PageNumber="1" Position="0"/>{locked}</LockedPages>"#
+        );
+    }
     if d.cover {
         s += "<TitlePage><Content>";
         for t in [&d.title, "Written by", &d.author] {
@@ -402,10 +596,10 @@ pub fn xml(d: &Doc) -> String {
                 esc(t)
             )
         }
-        s += &format!(
-            "<Paragraph><Text>{}</Text></Paragraph></Content></TitlePage>",
-            esc(&d.contact)
-        )
+        for line in d.contact.lines() {
+            s += &format!("<Paragraph><Text>{}</Text></Paragraph>", esc(line));
+        }
+        s += "</Content></TitlePage>";
     }
     let active = d
         .sets
@@ -428,7 +622,8 @@ pub fn xml(d: &Doc) -> String {
             hex(r.color)
         )
     }
-    s += "</Revisions><ListItems>";
+    s += "</Revisions>";
+    s += &format!("<AltCollection>{alt_xml}</AltCollection><ListItems>");
     let mut board = String::new();
     let id = |i: usize| format!("654aac69-132a-440b-b95f-{i:012x}");
     let mut next = d.beats.len();
@@ -516,7 +711,17 @@ fn plain(text: &str) -> Doc {
             _ => (2, t),
         };
         speech = matches!(k, 3..=5);
-        d.paragraphs.push(P::new(k, s));
+        let dual = k == 3 && s.ends_with('^');
+        let mut p = P::new(
+            k,
+            if dual {
+                s.trim_end_matches('^').trim_end()
+            } else {
+                s
+            },
+        );
+        p.dual = dual;
+        d.paragraphs.push(p);
     }
     d
 }
@@ -541,6 +746,9 @@ pub fn fountain(d: &Doc) -> String {
             _ => "!",
         };
         s += &p.shown();
+        if p.k() == 3 && p.dual {
+            s += " ^"
+        }
         s.push('\n')
     }
     s

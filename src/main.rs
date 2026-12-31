@@ -1,14 +1,19 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod editor;
+mod export;
 mod files;
 mod model;
 mod panels;
+mod preferences;
 mod print;
+mod shaping;
 mod spell;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod ui;
 mod views;
+mod welcome;
 use eframe::egui::{self as eg, *};
 use files::Res;
 use model::Layout;
@@ -30,6 +35,7 @@ fn fonts(ctx: &Context) {
         ("UI", "segoeui.ttf"),
         ("Semibold", "segoeuib.ttf"),
         ("Page", "cour.ttf"),
+        ("Mono", "consola.ttf"),
         ("Bold", "courbd.ttf"),
         ("Italic", "couri.ttf"),
         ("BoldItalic", "courbi.ttf"),
@@ -113,6 +119,14 @@ struct Panel {
 }
 type Snapshot = (Doc, Pos, Pos);
 struct Studio {
+    store: storage::Storage,
+    start: welcome::Start,
+    tour: Option<welcome::Tour>,
+    category: usize,
+    first_frame: Instant,
+    preview_page: usize,
+    draft_settings: storage::Preferences,
+    proof: bool,
     spell: spell::Check,
     doc: Doc,
     layout: Layout,
@@ -153,9 +167,7 @@ struct Studio {
     swap: bool,
     preedit: String,
     context: bool,
-    recovery: PathBuf,
     voice: Option<std::process::Child>,
-    session: Option<fs::File>,
     last_read: Instant,
 }
 impl Studio {
@@ -173,23 +185,19 @@ impl Studio {
         ctx.set_style(style);
         let args = std::env::args_os().nth(1);
         let preview = cfg!(test) || args.as_deref() == Some(std::ffi::OsStr::new("--self-test"));
-        let dir = std::env::current_exe().unwrap().with_file_name(if preview {
-            ".preview"
-        } else {
-            ".flash-data"
-        });
-        let _ = fs::create_dir_all(&dir);
-        let session = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("session.lock"))
-            .ok()
-            .filter(|f| f.try_lock().is_ok());
-        let recovery = dir.join("recovery.flash");
+        let store = storage::Storage::init(preview);
+        let prefs = store.prefs.clone();
         let mut app = Self {
+            start: welcome::Start::Writing,
+            tour: None,
+            category: 0,
+            preview_page: 0,
+            first_frame: Instant::now(),
+            draft_settings: prefs.clone(),
+            proof: false,
+            store,
             spell: Default::default(),
-            doc: Doc::sample(),
+            doc: prefs.blank(0),
             layout: Layout::default(),
             path: None,
             stamp: None,
@@ -207,17 +215,17 @@ impl Studio {
                 minutes: 25,
                 ..Default::default()
             },
-            nav: true,
+            nav: prefs.show_nav,
             nav_tab: 0,
             filter: String::new(),
             dark: false,
             focus: false,
-            zoom: 1.,
+            zoom: prefs.zoom,
             board_zoom: 0.85,
             scroll: false,
             smart: vec![],
             pick: 0,
-            notice: "Sample script    •    Ctrl+N for a blank screenplay".into(),
+            notice: String::new(),
             link: None,
             drag: None,
             report: 0,
@@ -236,25 +244,27 @@ impl Studio {
             swap: false,
             preedit: String::new(),
             context: false,
-            recovery,
             voice: None,
-            session,
             last_read: Instant::now(),
         };
-        if app.session.is_some() && app.recovery.exists() && !preview {
-            match files::load(&app.recovery) {
-                Ok(d) => {
-                    app.doc = d;
-                    app.dirty = true;
-                    app.notice = "Recovered unsaved work. Use Save As to keep it.".into()
-                }
-                Err(e) => {
-                    app.notice = format!("Recovery retained • {e}");
-                    app.session = None
-                }
+        app.apply_prefs(ctx);
+        if !preview {
+            let legacy = std::env::current_exe()
+                .ok()
+                .map(|p| p.with_file_name(".flash-data").join("recovery.flash"));
+            if let Some(d) = app.store.recover(legacy.as_deref()) {
+                app.doc = d;
+                app.dirty = true;
+                app.notice = "Recovered unsaved work. Save a copy before continuing.".into();
+            } else if let Some(path) = args {
+                app.open(PathBuf::from(path))
+            } else if !prefs.onboarded {
+                app.start = welcome::Start::Splash;
+            } else if prefs.center {
+                app.start = welcome::Start::Home;
             }
-        } else if !preview && let Some(path) = args {
-            app.open(PathBuf::from(path))
+        } else if !cfg!(test) {
+            app.start = welcome::Start::Welcome;
         }
         app.layout = layout(&app.doc);
         app
@@ -302,8 +312,19 @@ impl Studio {
         self.typing = typing.then(Instant::now);
     }
     fn changed(&mut self) {
+        for p in &mut self.doc.paragraphs {
+            if !p.anchors.is_empty() || !p.runs.is_empty() {
+                let n = p.len();
+                p.anchors.retain(|r| r.0 <= n);
+                p.runs.retain(|r| r.0 <= n);
+            }
+        }
+        for pos in [&mut self.cur, &mut self.anchor] {
+            pos.0 = pos.0.min(self.doc.paragraphs.len() - 1);
+            pos.1 = pos.1.min(self.doc.paragraphs[pos.0].len());
+        }
         self.dirty = true;
-        self.saved = Some(Instant::now());
+        self.saved.get_or_insert_with(Instant::now);
         self.layout = layout(&self.doc);
         self.notice.clear();
     }
@@ -338,7 +359,17 @@ impl Studio {
         self.typing = None;
     }
     fn reset(&mut self, d: Doc, path: Option<PathBuf>) {
+        self.stop();
         self.clear_recovery();
+        self.start = welcome::Start::Writing;
+        self.proof = false;
+        self.tab = 0;
+        self.split = 0;
+        self.nav_tab = 0;
+        self.focus = false;
+        self.preedit.clear();
+        self.store.identify(path.as_deref());
+        self.preview_page = 0;
         self.doc = d;
         self.path = path;
         self.stamp = self.path.as_ref().and_then(modified);
@@ -361,21 +392,28 @@ impl Studio {
         match files::load(&p) {
             Ok(d) => {
                 let native = files::ext(&p) == "flash";
-                self.reset(d, native.then_some(p));
+                self.reset(d, native.then_some(p.clone()));
+                self.remember(&p);
                 if !native {
                     self.changed();
                     self.notice =
                         "Imported copy   •   Check formatting, then save as .flash".into();
                 }
             }
-            Err(e) => self.notice = format!("Open failed • {e}"),
+            Err(e) => {
+                self.notice = format!("Open failed • {e}");
+                if files::ext(&p) == "flash"
+                    && let Some(copy) = self.store.latest_good(&p)
+                {
+                    self.store.restored = Some(copy);
+                    self.panel("Recover backup?")
+                }
+            }
         }
     }
     fn clear_recovery(&mut self) {
         self.saved = None;
-        if self.session.is_some() && !self.preview {
-            let _ = fs::remove_file(&self.recovery);
-        }
+        self.store.clear();
     }
     fn request(&mut self, cmd: &str) {
         if self.dirty {
@@ -387,7 +425,21 @@ impl Studio {
     }
     fn proceed(&mut self, cmd: &str) {
         match cmd {
-            "New" => self.reset(Doc::default(), None),
+            "New" | "Short Film" | "Television" => {
+                let k = match cmd {
+                    "Short Film" => 1,
+                    "Television" => 2,
+                    _ => 0,
+                };
+                self.reset(self.store.prefs.blank(k), None);
+                if k == 2 {
+                    self.jump(1)
+                }
+            }
+            "Start Center" => {
+                self.reset(self.store.prefs.blank(0), None);
+                self.start = welcome::Start::Home;
+            }
             "Example" => self.reset(Doc::sample(), None),
             "Open" => {
                 if let Some(path) = self.incoming.take().or_else(pick_file) {
@@ -403,6 +455,11 @@ impl Studio {
         }
     }
     fn save(&mut self, fmt: &str, as_new: bool) -> bool {
+        #[cfg(test)]
+        if as_new || self.path.is_none() {
+            self.notice = format!("dialog.{fmt}");
+            return false;
+        }
         let requested = if !as_new && fmt == "flash" {
             self.path.clone()
         } else {
@@ -436,15 +493,13 @@ impl Studio {
             self.notice = "A different version was saved on disk. Use Save As.".into();
             return false;
         }
-        let r = (|| -> Res<()> {
-            let bytes = match fmt {
-                "flash" => serde_json::to_vec_pretty(&self.doc)?,
-                "fdx" => files::xml(&self.doc).into_bytes(),
-                "txt" => self.report_text().into_bytes(),
-                _ => files::fountain(&self.doc).into_bytes(),
-            };
-            files::write(&p, &bytes)
-        })();
+        let r = if fmt == "flash" {
+            self.store
+                .save(&p, self.path.as_ref() == Some(&p), &self.doc)
+        } else {
+            self.export_bytes(fmt)
+                .and_then(|bytes| files::write(&p, &bytes))
+        };
         match r {
             Err(e) => {
                 self.notice = e.to_string();
@@ -454,6 +509,7 @@ impl Studio {
                 self.notice = format!("Saved {}", p.display());
                 if fmt == "flash" {
                     self.stamp = modified(&p);
+                    self.remember(&p);
                     self.path = Some(p);
                     self.dirty = false;
                     self.clear_recovery()
@@ -481,6 +537,9 @@ impl eframe::App for Studio {
 }
 impl Studio {
     fn draw(&mut self, ctx: &Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && self.tour.is_some() {
+            self.finish_tour();
+        }
         if ctx.input(|i| i.viewport().close_requested()) && self.dirty {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.request("Quit");
@@ -494,7 +553,8 @@ impl Studio {
             self.doc.title,
             if self.dirty { " *" } else { "" }
         )));
-        if self.panel.name.is_empty()
+        if self.tour.is_none()
+            && self.panel.name.is_empty()
             && let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
         {
@@ -503,26 +563,53 @@ impl Studio {
         }
         if self
             .saved
-            .is_some_and(|t| t.elapsed() > Duration::from_millis(950))
-            && self.session.is_some()
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(self.store.prefs.seconds))
+            && self.store.session.is_some()
             && !self.preview
+            && self.tour.is_none()
         {
-            self.saved = None;
-            let res = serde_json::to_vec(&self.doc)
-                .map_err(|e| e.to_string())
-                .and_then(|b| files::write(&self.recovery, &b).map_err(|e| e.to_string()));
-            if let Err(e) = res {
-                self.notice = format!("Recovery failed • {e}")
+            match self.store.autosave(&self.doc) {
+                Ok(()) => self.saved = None,
+                Err(e) => {
+                    self.saved = Some(Instant::now());
+                    self.store.warning = format!("Recovery failed • {e}")
+                }
             }
+        }
+        if self.dark != ctx.style().visuals.dark_mode {
+            self.visuals(ctx)
+        }
+        if self.start != welcome::Start::Writing {
+            self.start_screen(ctx);
+            self.dialog(ctx);
+            if self.preview && !cfg!(test) {
+                self.test_view(ctx)
+            }
+            return;
+        }
+        if self.proof {
+            self.print_preview(ctx);
+            self.dialog(ctx);
+            if self.preview && !cfg!(test) {
+                self.test_view(ctx)
+            }
+            return;
         }
         let script_input = self.panel.name.is_empty()
             && !self.context
             && !ctx.wants_keyboard_input()
             && self.view == View::Script;
-        if self.panel.name.is_empty() && !self.context && !ctx.wants_keyboard_input() {
+        if self.tour.is_none()
+            && self.panel.name.is_empty()
+            && !self.context
+            && !ctx.wants_keyboard_input()
+        {
             self.keys(ctx);
         }
         self.context = false;
+        if self.tour.is_some() {
+            self.coach(ctx);
+        }
         if !self.focus {
             self.ribbon(ctx);
         }
@@ -536,13 +623,21 @@ impl Studio {
             } else {
                 rgb([194, 198, 204])
             }))
-            .show(ctx, |ui| match self.view {
-                View::Script => self.script(ui),
-                View::Beats => self.board(ui),
-                View::Cards | View::Scenes => self.cards(ui),
-                View::Reports => self.reports(ui),
+            .show(ctx, |ui| {
+                if self.tour.is_some() {
+                    ui.disable()
+                }
+                match self.view {
+                    View::Script => self.script(ui),
+                    View::Beats => self.board(ui),
+                    View::Cards | View::Scenes => self.cards(ui),
+                    View::Reports => self.reports(ui),
+                }
             });
         self.dialog(ctx);
+        if self.tour.is_some() {
+            self.spotlight(ctx);
+        }
         if script_input && ctx.input(|i| i.key_pressed(Key::Tab)) {
             ctx.memory_mut(|m| m.stop_text_input());
         }
@@ -555,3 +650,5 @@ impl Studio {
 
 #[cfg(test)]
 mod interface_tests;
+#[cfg(test)]
+mod release_tests;

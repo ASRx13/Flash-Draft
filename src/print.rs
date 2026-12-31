@@ -20,7 +20,62 @@ impl Drop for Printer {
         }
     }
 }
-pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
+pub type Page = Vec<(f32, f32, String, String)>;
+pub fn expand(text: &str, d: &Doc, page: &str) -> String {
+    text.replace("{page}", page)
+        .replace("{title}", &d.title)
+        .chars()
+        .take(56)
+        .collect()
+}
+fn cover_lines(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        for (a, b) in wrap(line, 55) {
+            lines.push(line.chars().skip(a).take(b - a).collect());
+        }
+    }
+    lines
+}
+
+fn cover(d: &Doc) -> Vec<Page> {
+    // Keep physical lines separate for both TextOutW and PDF text operators.
+    let mut pages = vec![Page::new()];
+    let mut y = 380.0_f32;
+    let credit = if d.author.trim().is_empty() {
+        ""
+    } else {
+        "Written by"
+    };
+    for (block, style, gap) in [
+        (d.title.as_str(), "Bold", 34.),
+        (credit, "", 19.),
+        (&d.author, "", 0.),
+        (&d.contact, "Contact", 0.),
+    ] {
+        let lines = cover_lines(block);
+        if style == "Contact" {
+            y = y.max(907. - 16. * lines.len() as f32);
+        }
+        for row in lines {
+            if y > 944. {
+                pages.push(Page::new());
+                y = 96.;
+            }
+            let (x, format) = if style == "Contact" {
+                (144., String::new())
+            } else {
+                let width = crate::shaping::offsets(&row).last().copied().unwrap_or(0.);
+                (408. - width * 0.5, style.to_string())
+            };
+            pages.last_mut().unwrap().push((x, y, row, format));
+            y += 16.;
+        }
+        y += gap;
+    }
+    pages
+}
+pub fn pages(d: &Doc, l: &Layout, report: Option<String>) -> Vec<Page> {
     let mut pages: Vec<Vec<(f32, f32, String, String)>> = vec![];
     if let Some(text) = report {
         let mut lines = vec![];
@@ -40,27 +95,29 @@ pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
         }
     } else {
         if d.cover {
-            pages.push(vec![
-                (
-                    408. - 4.8 * d.title.chars().count() as f32,
-                    380.,
-                    d.title.clone(),
-                    "Bold".into(),
-                ),
-                (360., 430., "Written by".into(), String::new()),
-                (
-                    408. - 4.8 * d.author.chars().count() as f32,
-                    465.,
-                    d.author.clone(),
-                    String::new(),
-                ),
-                (144., 891., d.contact.clone(), String::new()),
-            ]);
+            pages.extend(cover(d));
         }
         let off = pages.len();
         pages.resize(off + l.pages, vec![]);
+        for n in 0..l.pages {
+            let page = &mut pages[n + off];
+            if !d.watermark.is_empty() {
+                let text = expand(&d.watermark, d, &l.labels[n]);
+                page.push((
+                    (408. - 4.8 * text.chars().count() as f32).max(100.),
+                    518.,
+                    text,
+                    "Watermark".into(),
+                ));
+            }
+            for (t, y) in [(&d.header, 48.), (&d.footer, 987.)] {
+                if !t.is_empty() {
+                    page.push((144., y, expand(t, d, &l.labels[n]), String::new()));
+                }
+            }
+        }
         for n in 1..l.pages {
-            pages[n + off].push((718., 48., format!("{}.", n + 1), String::new()));
+            pages[n + off].push((718., 48., format!("{}.", l.labels[n]), String::new()));
         }
         for (pg, y, text) in &l.markers {
             pages[off + pg].push((336., *y, text.clone(), String::new()));
@@ -87,6 +144,7 @@ pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
             {
                 page.push((759., line.y, set.mark.clone(), String::new()));
             }
+            let stops = crate::shaping::offsets(&p.part(line.a, line.b));
             let mut a = line.a;
             while a < line.b {
                 let b = p
@@ -99,15 +157,23 @@ pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
                     t += &line.label
                 }
                 page.push((
-                    line.x + (a - line.a) as f32 * 9.6,
+                    line.x + stops[a - line.a],
                     line.y,
                     t,
-                    p.fmt(a).into(),
+                    if d.highlighted(line.i) {
+                        format!("{}+Highlight", p.fmt(a))
+                    } else {
+                        p.fmt(a).into()
+                    },
                 ));
                 a = b;
             }
         }
     }
+    pages
+}
+pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
+    let pages = pages(d, l, report);
     // The dialog owns its device mode handles until the job is finished.
     unsafe {
         let mut dlg = Printer(std::mem::zeroed());
@@ -148,6 +214,19 @@ pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
                 return Err("Cannot start page".into());
             }
             for (x, y, t, s) in page {
+                if t.is_empty() {
+                    continue;
+                }
+                SetTextColor(dc, if s == "Watermark" { 0xcccccc } else { 0 });
+                SetBkMode(
+                    dc,
+                    if s.contains("Highlight") {
+                        OPAQUE
+                    } else {
+                        TRANSPARENT
+                    } as i32,
+                );
+                SetBkColor(dc, 0x92ecff);
                 let face = CreateFontW(
                     -(16. * dy).round() as i32,
                     0,
@@ -162,7 +241,12 @@ pub fn send(d: &Doc, l: &Layout, report: Option<String>) -> Res<()> {
                     0,
                     0,
                     0,
-                    wide("Courier New").as_ptr(),
+                    wide(if crate::shaping::complex(t) {
+                        "Nirmala UI"
+                    } else {
+                        "Courier New"
+                    })
+                    .as_ptr(),
                 );
                 let prev = SelectObject(dc, face);
                 let txt = wide(t);

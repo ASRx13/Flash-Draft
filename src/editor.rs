@@ -1,15 +1,40 @@
 use super::*;
+use crate::shaping;
 use unicode_segmentation::UnicodeSegmentation;
 impl Studio {
     pub fn insert(&mut self, t: &str, typing: bool, enter: bool) {
         self.record(typing);
         let (a, b) = self.range();
-        self.cur = self.doc.replace(a, b, t, enter);
+        let mut start = a;
+        let mut corrected = String::new();
+        if self.store.prefs.correct && typing && t == " " && a == b {
+            let prefix = self.p().part(0, a.1);
+            let word = prefix.split_whitespace().last().unwrap_or_default();
+            if prefix.ends_with(word)
+                && let Some(fix) = match word {
+                    "teh" => Some("the"),
+                    "adn" => Some("and"),
+                    "recieve" => Some("receive"),
+                    "dont" => Some("don't"),
+                    "im" => Some("I'm"),
+                    _ => None,
+                }
+            {
+                start.1 -= word.len();
+                corrected = format!("{fix} ")
+            }
+        }
+        self.cur = self.doc.replace(
+            start,
+            b,
+            if corrected.is_empty() { t } else { &corrected },
+            enter,
+        );
         self.anchor = self.cur;
         self.scroll = true;
         self.changed();
         self.smart.clear();
-        if typing && self.cur.1 == self.p().len() && self.cur.1 > 0 {
+        if self.store.prefs.smart && typing && self.cur.1 == self.p().len() && self.cur.1 > 0 {
             let p = self.p();
             let prefix = p.shown();
             let k = p.k();
@@ -182,6 +207,16 @@ impl Studio {
                         self.view = View::Script
                     }
                     continue;
+                }
+                if let Some(j) = [Key::F1, Key::F2, Key::F3, Key::F4]
+                    .iter()
+                    .position(|k| k == &key)
+                {
+                    let command = welcome::MACROS[self.store.prefs.shortcuts[j]];
+                    if j != 2 || command != "Find" {
+                        self.act(command);
+                        continue;
+                    }
                 }
                 if key == Key::F3 {
                     if self.panel.find.is_empty() {
@@ -360,7 +395,8 @@ impl Studio {
                         }
                         _ => continue,
                     };
-                    self.pos(dest, m.shift);
+                    let at = shaping::boundary(&self.doc.paragraphs[dest.0].text, dest.1);
+                    self.pos((dest.0, at), m.shift);
                     self.scroll = true;
                 }
                 _ => {}
@@ -428,7 +464,11 @@ impl Studio {
                 Sense::click_and_drag(),
             );
             let start = pos2(size.center().x - width / 2., size.top() + 15.);
-            let painter = ui.painter();
+            let mut page_painter = ui.painter().clone();
+            if self.tour.is_some() {
+                page_painter.set_fade_to_color(None);
+            }
+            let painter = &page_painter;
             let dark = self.dark;
             let ink = if dark {
                 rgb([232, 232, 234])
@@ -451,9 +491,23 @@ impl Studio {
                     if dark {
                         rgb([44, 45, 50])
                     } else {
-                        Color32::WHITE
+                        [Color32::WHITE, rgb([255, 251, 238]), rgb([241, 248, 251])]
+                            [self.store.prefs.paper]
                     },
                 );
+                for (text, y) in [(&self.doc.header, 48.), (&self.doc.footer, 987.)] {
+                    if !text.is_empty() {
+                        let label = print::expand(text, &self.doc, &self.layout.labels[page]);
+                        shaping::paint(
+                            painter,
+                            base(page) + vec2(144., y) * z,
+                            &label,
+                            font("Page", 16. * z),
+                            ink,
+                            z,
+                        )
+                    }
+                }
                 if let Some(c) = self.layout.tint.get(&page) {
                     painter.rect_filled(
                         Rect::from_min_size(r.min, vec2(22. * z, r.height())),
@@ -465,7 +519,7 @@ impl Studio {
                     painter.text(
                         base(page) + vec2(717., 49.) * z,
                         Align2::RIGHT_TOP,
-                        format!("{}.", page + 1),
+                        format!("{}.", self.layout.labels[page]),
                         font("Page", 16. * z),
                         ink,
                     );
@@ -582,6 +636,8 @@ impl Studio {
                 } else {
                     val
                 };
+                let stops = shaping::offsets(&val);
+                let xat = |i: usize| stops[i - l.a] * z;
                 let chars: Vec<_> = val.chars().collect();
                 let mut j = l.a;
                 while j < l.b {
@@ -594,16 +650,16 @@ impl Studio {
                     {
                         end += 1;
                     }
-                    let pos = at + vec2((j - l.a) as f32 * cw, 0.);
-                    let r = Rect::from_min_size(pos, vec2((end - j) as f32 * cw, 17. * z));
+                    let pos = at + vec2(xat(j), 0.);
+                    let r = Rect::from_min_size(pos, vec2(xat(end) - xat(j), 17. * z));
                     if active {
                         painter.rect_filled(r, 0, if dark { ACCENT } else { rgb([25, 43, 67]) });
-                    } else if fmt.contains("Highlight") {
+                    } else if fmt.contains("Highlight") || self.doc.highlighted(l.i) {
                         painter.rect_filled(r, 0, rgb([255, 236, 137]));
                     }
                     let color = if active {
                         Color32::WHITE
-                    } else if fmt.contains("Highlight") {
+                    } else if fmt.contains("Highlight") || self.doc.highlighted(l.i) {
                         Color32::BLACK
                     } else if k >= 11 {
                         if dark {
@@ -627,9 +683,13 @@ impl Studio {
                     let f = if k >= 11 {
                         font(if k > 11 { "Semibold" } else { "UI" }, 15. * z)
                     } else {
-                        font(weight, 16. * z)
+                        if weight == "Page" && self.store.prefs.font == 1 {
+                            font("Mono", 17.5 * z)
+                        } else {
+                            font(weight, 16. * z)
+                        }
                     };
-                    painter.text(pos, Align2::LEFT_TOP, t, f, color);
+                    shaping::paint(painter, pos, &t, f, color, z);
                     for (name, y) in [("Underline", 16.), ("Strikeout", 9.)] {
                         if fmt.contains(name) || name == "Underline" && matches!(k, 9 | 10) {
                             painter.line_segment(
@@ -642,7 +702,7 @@ impl Studio {
                 }
                 if !l.label.is_empty() {
                     painter.text(
-                        at + vec2((l.b - l.a) as f32 * cw, 0.),
+                        at + vec2(xat(l.b), 0.),
                         Align2::LEFT_TOP,
                         &l.label,
                         font("Page", 16. * z),
@@ -655,7 +715,7 @@ impl Studio {
                     && self.panel.name.is_empty()
                     && !ui.ctx().wants_keyboard_input()
                 {
-                    let c = at + vec2((self.cur.1 - l.a) as f32 * cw, 0.);
+                    let c = at + vec2(xat(self.cur.1), 0.);
                     let r = Rect::from_min_size(c, vec2(1.5, 17. * z));
                     painter.rect_filled(r, 0, if dark { Color32::WHITE } else { ACCENT });
                     ui.ctx().output_mut(|o| {
@@ -674,13 +734,7 @@ impl Studio {
                         );
                     }
                     if !self.preedit.is_empty() {
-                        painter.text(
-                            c,
-                            Align2::LEFT_TOP,
-                            &self.preedit,
-                            font("UI", 16. * z),
-                            ACCENT,
-                        );
+                        shaping::paint(painter, c, &self.preedit, font("UI", 16. * z), ACCENT, z);
                     }
                     if !self.smart.is_empty() {
                         suggest = Some(c + vec2(0., 20. * z));
@@ -713,7 +767,10 @@ impl Studio {
                 if let Some(l) = self.layout.lines.get(near) {
                     let hit = (
                         l.i,
-                        (l.a + ((pt.x - linepos(l).x) / cw).round().max(0.) as usize).min(l.b),
+                        l.a + shaping::hit(
+                            &self.doc.paragraphs[l.i].part(l.a, l.b),
+                            (pt.x - linepos(l).x) / z,
+                        ),
                     );
                     if !resp.secondary_clicked() || hit < a || hit > b || a == b {
                         pointer = Some((

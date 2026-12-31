@@ -128,8 +128,9 @@ fn conflicts_and_review() {
     let mut app = Studio::new(&ctx);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("draft.flash");
-    files::write(&path, b"{}").unwrap();
+    files::write(&path, &files::native_bytes(&Doc::default()).unwrap()).unwrap();
     app.open(path.clone());
+    assert_eq!(app.path.as_ref(), Some(&path));
     app.insert("Hello!", false, false);
     assert!(app.save("flash", false));
     let data = fs::read(&path).unwrap();

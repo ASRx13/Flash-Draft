@@ -11,7 +11,7 @@ const TABS: [&str; 10] = [
     "Production",
     "Help",
 ];
-fn groups(i: usize) -> &'static [(&'static str, &'static [&'static str])] {
+pub(crate) fn groups(i: usize) -> &'static [(&'static str, &'static [&'static str])] {
     match i {
         0 => &[
             ("Proofing", &["Spelling", "Assistant"]),
@@ -36,9 +36,15 @@ fn groups(i: usize) -> &'static [(&'static str, &'static [&'static str])] {
             ("Split", &["Split", "Unsplit"]),
         ],
         1 => &[
-            ("Document", &["New", "Open", "Save", "Save As", "Example"]),
-            ("Export", &["FDX", "Fountain", "Print"]),
-            ("Application", &["Quit"]),
+            (
+                "Document",
+                &["Start Center", "New", "Open", "Save", "Save As", "History"],
+            ),
+            (
+                "Export",
+                &["PDF", "FDX", "FDXT", "Fountain", "TXT", "Preview", "Print"],
+            ),
+            ("Application", &["Preferences", "Quit"]),
         ],
         2 => &[
             ("History", &["Undo", "Redo"]),
@@ -68,7 +74,8 @@ fn groups(i: usize) -> &'static [(&'static str, &'static [&'static str])] {
                     "Caps",
                 ],
             ),
-            ("Paragraph", &["Element", "Settings"]),
+            ("Paragraph", &["Element"]),
+            ("Customize", &["Settings"]),
             ("Dialogue", &["Alternate", "Continued"]),
             ("Review", &["Assistant"]),
         ],
@@ -89,7 +96,10 @@ fn groups(i: usize) -> &'static [(&'static str, &'static [&'static str])] {
             ),
         ],
         6 => &[
-            ("Setup", &["Title Page", "Numbering", "Continued"]),
+            (
+                "Setup",
+                &["Page Setup", "Title Page", "Numbering", "Continued"],
+            ),
             ("Navigation", &["Navigator", "Outline", "Go to"]),
             ("Review", &["Compare", "Assistant", "Reports"]),
         ],
@@ -124,14 +134,27 @@ fn groups(i: usize) -> &'static [(&'static str, &'static [&'static str])] {
                 "Revisions",
                 &["Revisions", "Track", "Previous", "Next", "Clear Marks"],
             ),
-            ("Breakdown", &["Numbering", "Tag", "Tags", "Reports"]),
+            (
+                "Breakdown",
+                &["Lock Pages", "Numbering", "Tag", "Tags", "Reports"],
+            ),
             ("Review", &["Compare", "Collaborate"]),
         ],
-        _ => &[("Flash Draft", &["Shortcuts", "Example", "About"])],
+        _ => &[(
+            "Flash Draft",
+            &["Tutorial", "Shortcuts", "Example", "Preferences", "About"],
+        )],
     }
 }
 fn glyph(s: &str) -> char {
     char::from_u32(match s {
+        "Tutorial" => 0xe8f1,
+        "Page Setup" | "Preferences" | "Settings" => 0xe713,
+        "PDF" => 0xea90,
+        "Preview" => 0xe890,
+        "History" => 0xe81c,
+        "Lock Pages" => 0xe72e,
+        "Start Center" => 0xe80f,
         "Open" => 0xe8e5,
         "New" => 0xe710,
         "Save" => 0xe74e,
@@ -174,7 +197,7 @@ fn glyph(s: &str) -> char {
         "Quit" | "Clear Marks" => 0xe711,
         "Help" | "About" | "Shortcuts" => 0xe897,
         "Add Scene" => 0xe710,
-        "FDX" | "Fountain" => 0xe898,
+        "FDX" | "FDXT" | "TXT" | "Fountain" => 0xe898,
         "Numbering" => 0xe8fd,
         _ => 0xe8a5,
     })
@@ -194,6 +217,29 @@ fn tool(ui: &mut Ui, t: &str, on: bool, c: Color32) -> bool {
     };
     let w = (label.len() as f32 * 6.3 + 10.).max(46.);
     let (r, res) = ui.allocate_exact_size(vec2(w, 57.), Sense::click());
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(Id::new(("tour", t)), r));
+    let res = res.on_hover_text(match t {
+        "History" => "Browse saved drafts and recover scenes",
+        "PDF" => "Export a PDF directly",
+        "Preview" => "Preview pages before printing",
+        "Preferences" => "Personalize the editor and recovery settings",
+        "Lock Pages" => "Keep existing page numbers while editing",
+        "Navigator" => "Show scenes, cast, notes and outline",
+        "Beats" => "Plan and connect story beats",
+        "Cards" => "Drag cards to reorder scenes",
+        "Assistant" => "Review seven screenplay formatting rules",
+        "Settings" => "Change element margins and Enter behavior",
+        "ScriptNote" => "Edit notes on this paragraph (Ctrl+M)",
+        "Revisions" => "Manage sets, marks and page colors",
+        "Spelling" => "Check the script using Windows spelling (F7)",
+        "Collaborate" => "Review messages in a shared folder",
+        "Read" => "Read selected text or continue from the current paragraph",
+        "Split" => "Show the same draft in two independent scroll panes",
+        "FDXT" => "Export a screenplay template",
+        "TXT" => "Export plain text or the active report",
+        _ => t,
+    });
     if on || res.hovered() {
         ui.painter().rect_filled(
             r.shrink(1.),
@@ -223,8 +269,31 @@ fn tool(ui: &mut Ui, t: &str, on: bool, c: Color32) -> bool {
 }
 impl Studio {
     pub fn act(&mut self, a: &str) {
+        if self.tour.is_some() {
+            return;
+        }
         self.smart.clear();
         match a {
+            "Start Center" | "Short Film" | "Television" => self.request(a),
+            "Preferences" => {
+                self.draft_settings = self.store.prefs.clone();
+                self.panel(a)
+            }
+            "Tutorial" => self.start_tour(),
+            "History" => {
+                self.store.versions();
+                self.panel(a)
+            }
+            "Preview" => {
+                self.proof = true;
+                self.preview_page = 0
+            }
+            "Page Setup" => {
+                self.record(false);
+                self.panel(a)
+            }
+            "Lock Pages" => self.panel("Page locking"),
+            "Clear Marks" => self.panel("Clear revision marks?"),
             "New" | "Open" | "Example" | "Quit" => {
                 self.incoming = None;
                 self.request(a)
@@ -232,7 +301,7 @@ impl Studio {
             "Save" | "Save As" => {
                 self.save("flash", a == "Save As");
             }
-            "FDX" | "Fountain" => {
+            "FDX" | "Fountain" | "PDF" | "TXT" | "FDXT" => {
                 self.save(&a.to_lowercase(), true);
             }
             "Print" => {
@@ -329,7 +398,11 @@ impl Studio {
                     _ => self.split = 1,
                 }
             }
-            "Night" => self.dark = !self.dark,
+            "Night" => {
+                self.dark = !self.dark;
+                self.store.prefs.theme = if self.dark { 2 } else { 1 };
+                self.persist()
+            }
             "Focus" => self.focus = !self.focus,
             "Zoom In" | "Zoom Out" | "100%" => {
                 let z = if self.view == View::Beats {
@@ -343,17 +416,12 @@ impl Studio {
                     _ => 1.,
                 };
             }
-            "Track" | "Continued" | "Next" | "Previous" | "Clear Marks" => {
+            "Track" | "Continued" | "Next" | "Previous" => {
                 self.record(false);
                 let d = &mut self.doc;
                 match a {
                     "Track" => d.tracking = !d.tracking,
                     "Continued" => d.automatic_continued = !d.automatic_continued,
-                    "Clear Marks" => {
-                        for p in &mut d.paragraphs {
-                            p.revision.clear()
-                        }
-                    }
                     _ => {
                         let j = d
                             .sets
@@ -414,7 +482,8 @@ impl Studio {
                 self.panel(a)
             }
             "Go to" => {
-                self.panel.find = self.layout.page(self.cur.0).to_string();
+                self.panel.find =
+                    self.layout.labels[self.layout.lines[self.layout.at(self.cur)].page].clone();
                 self.panel(a)
             }
             "Spelling" => {
@@ -429,7 +498,7 @@ impl Studio {
             }
             "Read" => self.speak(),
             "Stop" => self.stop(),
-            _ if REPORTS.contains(&a) => {
+            _ if REPORTS.contains(&a) && !K.contains(&a) => {
                 self.report = REPORTS.iter().position(|s| s == &a).unwrap();
                 self.view = View::Reports
             }
@@ -456,13 +525,6 @@ impl Studio {
         }
     }
     pub fn ribbon(&mut self, ctx: &Context) {
-        if self.dark != ctx.style().visuals.dark_mode {
-            ctx.set_visuals(if self.dark {
-                Visuals::dark()
-            } else {
-                Visuals::light()
-            });
-        }
         let bg = if self.dark {
             rgb([40, 43, 50])
         } else {
@@ -474,222 +536,170 @@ impl Studio {
             rgb([215, 226, 238])
         };
         let mut cmd = None;
-        TopBottomPanel::top("ribbon")
-            .exact_height(136.)
-            .frame(Frame::NONE.fill(bg))
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing = vec2(2., 0.);
-                ui.horizontal(|ui| {
-                    ui.set_height(29.);
-                    ui.add_space(8.);
-                    ui.image((self.badge.id(), vec2(24., 24.)));
-                    ui.add_space(6.);
-                    for t in ["Save", "Undo", "Redo"] {
-                        if ui
-                            .add(Button::new(icon(t, 15.)).frame(false))
-                            .on_hover_text(t)
-                            .clicked()
-                        {
-                            cmd = Some(t)
-                        }
+        TopBottomPanel::top("ribbon").exact_height(136.).frame(Frame::NONE.fill(bg)).show(ctx, |ui| {
+            if self.tour.is_some() {
+                ui.disable()
+            }
+            ui.spacing_mut().item_spacing = vec2(2., 0.);
+            ui.horizontal(|ui| {
+                ui.set_height(29.);
+                ui.add_space(8.);
+                ui.image((self.badge.id(), vec2(24., 24.)));
+                ui.add_space(6.);
+                for t in ["Save", "Undo", "Redo"] {
+                    if ui.add(Button::new(icon(t, 15.)).frame(false)).on_hover_text(t).clicked() {
+                        cmd = Some(t)
                     }
-                    let rect = ui.max_rect();
+                }
+                let rect = ui.max_rect();
+                if rect.width() > 710. {
                     ui.painter().text(
                         pos2(rect.center().x - 48., rect.center().y),
                         Align2::CENTER_CENTER,
-                        format!(
-                            "{}{}   —   Flash Draft",
-                            self.doc.title,
-                            if self.dirty { " *" } else { "" }
-                        ),
+                        format!("{}{}   —   Flash Draft", self.doc.title.chars().take(28).collect::<String>(), if self.dirty { " *" } else { "" }),
                         font("Semibold", 14.),
                         ui.visuals().strong_text_color(),
                     );
-                    ui.with_layout(eg::Layout::right_to_left(Align::Center), |ui| {
-                        ui.add_space(9.);
-                        if ui
-                            .button(icon("Night", 15.))
-                            .on_hover_text("Night mode")
-                            .clicked()
-                        {
-                            cmd = Some("Night")
-                        }
-                        if ui.button(" Collaborate ").clicked() {
-                            cmd = Some("Collaborate")
-                        }
-                        if ui.button(" Sprint ").clicked() {
-                            cmd = Some("Sprint")
-                        }
-                    });
+                }
+                ui.with_layout(eg::Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(9.);
+                    if ui.button(icon("Night", 15.)).on_hover_text("Night mode").clicked() {
+                        cmd = Some("Night")
+                    }
+                    if ui.button(icon("Preferences", 15.)).on_hover_text("Preferences").clicked() {
+                        cmd = Some("Preferences")
+                    }
+                    let review = ui.button(" Collaborate ");
+                    ctx.data_mut(|d| d.insert_temp(Id::new(("tour", "Collaborate")), review.rect));
+                    if review.clicked() {
+                        cmd = Some("Collaborate")
+                    }
+                    if ui.button(" Sprint ").clicked() {
+                        cmd = Some("Sprint")
+                    }
                 });
+            });
+            ScrollArea::horizontal().id_salt("ribbon-tabs").scroll_bar_visibility(scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.set_height(28.);
                     ui.add_space(4.);
                     for (i, t) in TABS.iter().enumerate() {
                         let r = ui.add_sized(
                             [t.len() as f32 * 7. + 24., 27.],
-                            Button::new(
-                                RichText::new(*t)
-                                    .font(font(if i == self.tab { "Semibold" } else { "UI" }, 14.)),
-                            )
-                            .frame(false)
-                            .selected(self.tab == i),
+                            Button::new(RichText::new(*t).font(font(if i == self.tab { "Semibold" } else { "UI" }, 14.))).frame(false).selected(self.tab == i),
                         );
                         if self.tab == i {
-                            ui.painter().line_segment(
-                                [r.rect.left_bottom(), r.rect.right_bottom()],
-                                (2., ACCENT),
-                            );
+                            ui.painter().line_segment([r.rect.left_bottom(), r.rect.right_bottom()], (2., ACCENT));
                         }
                         if r.clicked() {
                             self.tab = i
                         }
                     }
                 });
-                let line = ui.cursor().top();
-                ui.painter()
-                    .hline(ui.max_rect().x_range(), line, (1., band));
-                ScrollArea::horizontal()
-                    .id_salt("ribbon-tools")
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.add_space(3.);
-                            for (idx, (title, items)) in groups(self.tab).iter().enumerate() {
-                                let out = ui.vertical(|ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.set_height(58.);
-                                        ui.spacing_mut().item_spacing.x = 1.;
-                                        if *title == "Font" {
-                                            ui.vertical(|ui| {
-                                                for row in items.chunks(3) {
-                                                    ui.horizontal(|ui| {
-                                                        for &t in row {
-                                                            let label = match t {
-                                                                "Bold" => "B",
-                                                                "Italic" => "I",
-                                                                "Underline" => "U",
-                                                                "Strikeout" => "S",
-                                                                "Caps" => "Aa",
-                                                                _ => "▰",
-                                                            };
-                                                            let mut txt = RichText::new(label)
-                                                                .size(16.)
-                                                                .strong();
-                                                            match t {
-                                                                "Italic" => txt = txt.italics(),
-                                                                "Underline" => {
-                                                                    txt = txt.underline()
-                                                                }
-                                                                "Strikeout" => {
-                                                                    txt = txt.strikethrough()
-                                                                }
-                                                                "Highlight" => {
-                                                                    txt = RichText::new("A")
-                                                                        .strong()
-                                                                        .background_color(rgb([
-                                                                            255, 236, 117,
-                                                                        ]))
-                                                                        .color(Color32::BLACK)
-                                                                }
-                                                                _ => {}
-                                                            }
-                                                            if ui
-                                                                .add_sized(
-                                                                    [29., 26.],
-                                                                    Button::new(txt)
-                                                                        .frame(false)
-                                                                        .selected(
-                                                                            self.p()
-                                                                                .fmt(self.cur.1)
-                                                                                .contains(t),
-                                                                        ),
-                                                                )
-                                                                .on_hover_text(t)
-                                                                .clicked()
-                                                            {
-                                                                cmd = Some(t)
-                                                            }
-                                                        }
-                                                    });
-                                                }
-                                            });
-                                        } else if items[0] == "Element" {
-                                            ui.vertical(|ui| {
-                                                ui.add_space(3.);
-                                                ComboBox::from_id_salt("kind")
-                                                    .selected_text(&self.p().kind)
-                                                    .width(142.)
-                                                    .show_ui(ui, |ui| {
-                                                        for k in K {
-                                                            if ui
-                                                                .selectable_label(
-                                                                    self.p().kind == k,
-                                                                    k,
-                                                                )
-                                                                .clicked()
-                                                            {
-                                                                cmd = Some(k)
-                                                            }
-                                                        }
-                                                    });
-                                                ui.add_space(2.);
-                                                let mut v = self.p().dual;
-                                                if ui.checkbox(&mut v, "Dual Dialogue").changed() {
-                                                    cmd = Some("Dual")
-                                                }
-                                            });
-                                        } else {
-                                            for &t in *items {
-                                                let on = match t {
-                                                    "Script" => self.view == View::Script,
-                                                    "Beats" => self.view == View::Beats,
-                                                    "Cards" => self.view == View::Cards,
-                                                    "Scenes" => self.view == View::Scenes,
-                                                    "Navigator" => {
-                                                        self.nav && self.view == View::Script
+            });
+            let line = ui.cursor().top();
+            ui.painter().hline(ui.max_rect().x_range(), line, (1., band));
+            ScrollArea::horizontal().id_salt(("ribbon-tools", self.tab, self.tour.as_ref().map(|t| t.step))).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(3.);
+                    for (idx, (title, items)) in groups(self.tab).iter().enumerate() {
+                        let out = ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.set_height(58.);
+                                ui.spacing_mut().item_spacing.x = 1.;
+                                if *title == "Font" {
+                                    ui.vertical(|ui| {
+                                        for row in items.chunks(3) {
+                                            ui.horizontal(|ui| {
+                                                for &t in row {
+                                                    let label = match t {
+                                                        "Bold" => "B",
+                                                        "Italic" => "I",
+                                                        "Underline" => "U",
+                                                        "Strikeout" => "S",
+                                                        "Caps" => "Aa",
+                                                        _ => "▰",
+                                                    };
+                                                    let mut txt = RichText::new(label).size(16.).strong();
+                                                    match t {
+                                                        "Italic" => txt = txt.italics(),
+                                                        "Underline" => txt = txt.underline(),
+                                                        "Strikeout" => txt = txt.strikethrough(),
+                                                        "Highlight" => txt = RichText::new("A").strong().background_color(rgb([255, 236, 117])).color(Color32::BLACK),
+                                                        _ => {}
                                                     }
-                                                    "Track" => self.doc.tracking,
-                                                    "Continued" => self.doc.automatic_continued,
-                                                    "Night" => self.dark,
-                                                    _ => false,
-                                                };
-                                                let color = if self.dark {
-                                                    rgb([157, 201, 255])
-                                                } else {
-                                                    rgb([
-                                                        [177, 74, 80],
-                                                        [39, 109, 171],
-                                                        [127, 80, 161],
-                                                        [24, 125, 120],
-                                                        [54, 112, 170],
-                                                        [73, 99, 172],
-                                                        [57, 126, 138],
-                                                    ][idx % 7])
-                                                };
-                                                if tool(ui, t, on, color) {
-                                                    cmd = Some(t)
+                                                    if ui.add_sized([29., 26.], Button::new(txt).frame(false).selected(self.p().fmt(self.cur.1).contains(t))).on_hover_text(t).clicked() {
+                                                        cmd = Some(t)
+                                                    }
                                                 }
-                                            }
+                                            });
                                         }
                                     });
-                                });
-                                let r = out.response.rect;
-                                let strip =
-                                    Rect::from_min_size(r.left_bottom(), vec2(r.width(), 19.));
-                                ui.painter().rect_filled(strip, 0, band);
-                                ui.painter().text(
-                                    strip.center(),
-                                    Align2::CENTER_CENTER,
-                                    *title,
-                                    font("UI", 12.),
-                                    ui.visuals().strong_text_color(),
-                                );
-                                ui.painter().vline(r.right(), r.y_range(), (1., band));
-                                ui.add_space(2.);
-                            }
+                                } else if items[0] == "Element" {
+                                    ui.vertical(|ui| {
+                                        ui.add_space(3.);
+                                        let picker = ComboBox::from_id_salt("kind").selected_text(&self.p().kind).width(142.).show_ui(ui, |ui| {
+                                            for k in K {
+                                                if ui.selectable_label(self.p().kind == k, k).clicked() {
+                                                    cmd = Some(k)
+                                                }
+                                            }
+                                        });
+                                        ui.ctx().data_mut(|d| d.insert_temp(Id::new(("tour", "Element")), picker.response.rect));
+                                        picker.response.on_hover_text("Choose a paragraph type, or use Ctrl+0 through Ctrl+9");
+                                        ui.add_space(2.);
+                                        let mut v = self.p().dual;
+                                        if ui.checkbox(&mut v, "Dual Dialogue").changed() {
+                                            cmd = Some("Dual")
+                                        }
+                                    });
+                                } else {
+                                    for &t in *items {
+                                        let on = match t {
+                                            "Script" => self.view == View::Script,
+                                            "Beats" => self.view == View::Beats,
+                                            "Cards" => self.view == View::Cards,
+                                            "Scenes" => self.view == View::Scenes,
+                                            "Navigator" => self.nav && self.view == View::Script,
+                                            "Track" => self.doc.tracking,
+                                            "Continued" => self.doc.automatic_continued,
+                                            "Night" => self.dark,
+                                            _ => false,
+                                        };
+                                        let color = if self.dark {
+                                            rgb([157, 201, 255])
+                                        } else {
+                                            rgb([[177, 74, 80], [39, 109, 171], [127, 80, 161], [24, 125, 120], [54, 112, 170], [73, 99, 172], [57, 126, 138]][idx % 7])
+                                        };
+                                        if tool(ui, t, on, color) {
+                                            cmd = Some(t)
+                                        }
+                                    }
+                                }
+                            });
                         });
-                    });
+                        let r = out.response.rect;
+                        if *title == "Script Elements" {
+                            ctx.data_mut(|d| d.insert_temp(Id::new(("tour", "Element")), r));
+                        }
+                        let strip = Rect::from_min_size(r.left_bottom(), vec2(r.width(), 19.));
+                        ui.painter().rect_filled(strip, 0, band);
+                        ui.painter().text(strip.center(), Align2::CENTER_CENTER, *title, font("UI", 12.), ui.visuals().strong_text_color());
+                        ui.painter().vline(r.right(), r.y_range(), (1., band));
+                        ui.add_space(2.);
+                    }
+                });
+                if let Some(t) = &self.tour {
+                    let key = welcome::STEPS[t.step].0;
+                    if key != "Collaborate"
+                        && let Some(rect) = ui.ctx().data(|d| d.get_temp::<Rect>(Id::new(("tour", key))))
+                        && !ui.clip_rect().contains_rect(rect)
+                    {
+                        ui.scroll_to_rect(rect, Some(Align::Center));
+                    }
+                }
             });
+        });
         if let Some(t) = cmd {
             self.act(t)
         }
@@ -699,16 +709,29 @@ impl Studio {
             .exact_height(29.)
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let page = self.layout.page(self.cur.0);
+                    if self.tour.is_some() {
+                        ui.disable()
+                    }
+                    let page =
+                        &self.layout.labels[self.layout.lines[self.layout.at(self.cur)].page];
+                    let scenes = self.layout.scenes.len();
+                    let words = self.layout.words;
+                    let plural = |n| if n == 1 { "" } else { "s" };
                     ui.label(format!(
-                        "Page {page} of {}     •     {} scenes     •     {} words",
+                        "Page {page} of {}     •     {scenes} scene{}     •     {words} word{}",
                         self.layout.pages,
-                        self.layout.scenes.len(),
-                        self.layout.words
+                        plural(scenes),
+                        plural(words)
                     ));
                     ui.separator();
-                    if self.notice.is_empty() {
-                        if self.session.is_none() {
+                    if !self.store.warning.is_empty() {
+                        if ui.small_button("⚠  Dismiss").clicked() {
+                            self.store.warning.clear()
+                        }
+                        ui.add(Label::new(&self.store.warning).truncate())
+                            .on_hover_text(&self.store.warning);
+                    } else if self.notice.is_empty() {
+                        if self.store.session.is_none() {
                             ui.label("Recovery unavailable");
                         } else if self.doc.tracking {
                             ui.label(format!("Revisions • {}", self.doc.active_set));
@@ -769,6 +792,9 @@ impl Studio {
             .default_width(239.)
             .width_range(221.0..=400.)
             .show(ctx, |ui| {
+                if self.tour.is_some() {
+                    ui.disable()
+                }
                 ui.add_space(6.);
                 ui.horizontal(|ui| {
                     ui.label(bold("Navigator"));

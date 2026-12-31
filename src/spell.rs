@@ -1,7 +1,7 @@
 use super::*;
 use windows::{
     Win32::{Globalization::*, System::Com::*},
-    core::{HSTRING, PWSTR, w},
+    core::{HSTRING, PWSTR},
 };
 #[derive(Default)]
 pub struct Check {
@@ -13,12 +13,12 @@ pub struct Check {
     ignored: Vec<String>,
     status: String,
 }
-pub fn check(d: &Doc, start: Pos, ignored: Vec<String>) -> Res<Check> {
+pub fn check(d: &Doc, start: Pos, ignored: Vec<String>, locale: &str) -> Res<Check> {
     // The UI thread owns COM initialization. Release the enumerated strings with the COM allocator.
     unsafe {
         let factory: ISpellCheckerFactory =
             CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_ALL)?;
-        let checker = factory.CreateSpellChecker(w!("en-US"))?;
+        let checker = factory.CreateSpellChecker(&HSTRING::from(locale))?;
         for (i, p) in d.paragraphs.iter().enumerate().skip(start.0) {
             if p.text.is_empty() || p.k() == 3 {
                 continue;
@@ -73,11 +73,13 @@ pub fn check(d: &Doc, start: Pos, ignored: Vec<String>) -> Res<Check> {
 }
 impl Studio {
     pub fn check_words(&mut self, start: Pos) {
-        let ignore = std::mem::take(&mut self.spell.ignored);
-        self.spell = check(&self.doc, start, ignore).unwrap_or_else(|e| Check {
-            status: format!("Windows English spelling is unavailable. {e}"),
-            ..Default::default()
-        });
+        let mut ignore = std::mem::take(&mut self.spell.ignored);
+        ignore.extend(self.store.prefs.dictionary.lines().map(str::to_owned));
+        self.spell =
+            check(&self.doc, start, ignore, &self.store.prefs.locale).unwrap_or_else(|e| Check {
+                status: format!("Windows spelling is unavailable. {e}"),
+                ..Default::default()
+            });
         if self.spell.status.is_empty() {
             self.jump(self.spell.index);
             self.cur.1 = self.spell.b;
@@ -91,7 +93,10 @@ impl Studio {
         }
     }
     pub fn spelling(&mut self, ui: &mut Ui) {
-        ui.label("Windows spelling   /   English (US)");
+        ui.label(format!(
+            "Windows spelling   /   {}",
+            self.store.prefs.locale
+        ));
         if !self.spell.status.is_empty() {
             ui.label(&self.spell.status);
             return;

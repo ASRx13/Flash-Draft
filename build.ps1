@@ -20,10 +20,10 @@ if ($SelfTest) {
     if ($run.ExitCode -ne 0 -or $result.LastWriteTime -lt $start -or (Get-Content -LiteralPath $result.FullName -Raw) -ne 'PASS') {throw 'Window test failed'}
     Write-Output 'Windows preview and editing test passed'
     New-Item -ItemType Directory -Path $previews -Force | Out-Null
-    foreach ($view in 'Script','Cards','Beats','Reports','Revisions') {
+    foreach ($view in 'Welcome','Tutorial','Start','Preferences','Script','Preview','Cards','Beats','Reports','Revisions') {
         Copy-Item -LiteralPath (Join-Path $capture "$view.png") -Destination $previews
     }
 }
 $app = Join-Path $package 'Flash Draft.exe'
 Copy-Item -LiteralPath $exe -Destination $app
-Compress-Archive -LiteralPath $app,'README.md','LICENSE' -DestinationPath (Join-Path $package 'Flash-Draft-Windows-x64.zip') -Force
+Compress-Archive -LiteralPath $app,'README.md','LICENSE','docs' -DestinationPath (Join-Path $package 'Flash-Draft-Windows-x64.zip') -Force
