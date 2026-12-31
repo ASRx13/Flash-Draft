@@ -1,0 +1,33 @@
+# Private tools, research, credentials and local configuration
+/.local/
+/Final Draft/
+/Flash-Craft/
+/PROJECT-CONTEXT.md
+/.agents/
+/.codex/
+.env
+.env.*
+
+# Generated files
+/[Bb]uild/
+/target/
+/previews/
+.preview/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.msi
+
+# User documents and runtime state
+.flash-data/
+*.flash
+*.flash.review.jsonl
+*.flash.writer.lock
+*.fdx
+*.fdxt
+*.fountain
+.vs/
+.idea/
+Thumbs.db
+Desktop.ini
