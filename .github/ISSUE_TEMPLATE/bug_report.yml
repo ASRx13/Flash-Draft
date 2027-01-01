@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a reproducible problem with Flash Draft on Windows.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security concerns, read [SECURITY.md](https://github.com/ASRx13/Flash-Draft/blob/main/SECURITY.md).
+        Use invented sample text. Remove names, paths and private scripts from screenshots.
+  - type: input
+    id: version
+    attributes:
+      label: Flash Draft version and Windows version
+      placeholder: 0.8.0 portable, Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps starting from a blank script
+      description: Include file format, language and input method when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Mention any lost work and whether History or recovery helped.
+    validations:
+      required: true

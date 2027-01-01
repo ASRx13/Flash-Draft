@@ -20,7 +20,7 @@ if ($SelfTest) {
     if ($run.ExitCode -ne 0 -or $result.LastWriteTime -lt $start -or (Get-Content -LiteralPath $result.FullName -Raw) -ne 'PASS') {throw 'Window test failed'}
     Write-Output 'Windows preview and editing test passed'
     New-Item -ItemType Directory -Path $previews -Force | Out-Null
-    foreach ($view in 'Welcome','Tutorial','Start','Preferences','Script','Preview','Cards','Beats','Reports','Revisions','Collaborate') {
+    foreach ($view in 'Welcome','Tutorial','Start','Preferences','Script','Editor','Preview','Cards','Beats','Reports','Revisions','Collaborate') {
         $image = Get-Item -LiteralPath (Join-Path $capture "$view.png")
         if ($image.LastWriteTime -lt $start) {throw "Stale preview $view"}
         Copy-Item -LiteralPath $image.FullName -Destination $previews
@@ -28,7 +28,25 @@ if ($SelfTest) {
 }
 $app = Join-Path $package 'Flash Draft.exe'
 Copy-Item -LiteralPath $exe -Destination $app
-Compress-Archive -LiteralPath $app,'README.md','LICENSE','docs' -DestinationPath (Join-Path $package 'Flash-Draft-Windows-x64.zip') -Force
+# Package only public release inputs, even when building in a working checkout.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = Join-Path $package 'Flash-Draft-Windows-x64.zip'
+$stream = [System.IO.File]::Create($zip)
+try {
+    $archive = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($name in @(
+            'Flash Draft.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
+            'docs/FEATURE-MATRIX.md', 'docs/RELEASE.md', 'docs/ROADMAP.md',
+            'docs/screenshots/Editor.png', 'docs/screenshots/Beats.png',
+            'docs/screenshots/Collaborate.png', 'assets/Lightning Pencil F Badge.png'
+        )) {
+            $source = if ($name -eq 'Flash Draft.exe') { $app } else { Join-Path $PSScriptRoot $name }
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $source, $name) | Out-Null
+        }
+    } finally { $archive.Dispose() }
+} finally { $stream.Dispose() }
 $version = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') {throw "Invalid release version $version"}
 $artifacts = @($app, (Join-Path $package 'Flash-Draft-Windows-x64.zip'))

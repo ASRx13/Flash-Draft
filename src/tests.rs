@@ -2,15 +2,28 @@ use super::*;
 use files::*;
 #[test]
 fn template_exchange() {
-    let dir = Path::new(".local/analysis");
-    if !dir.is_dir() {
-        return;
-    }
-    for (file, cards, links, notes) in [
-        ("Three_Acts.fdxt", 4, 2, 0),
-        ("Tangle__Moss_FD_12__Shooting_Script.fdxt", 12, 3, 12),
-    ] {
-        let doc = load(&dir.join(file)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for (file, cards, links, notes) in [("short.fdxt", 4, 2, 0), ("episode.fdxt", 12, 3, 12)] {
+        // Independent synthetic input exercises the importer without private templates.
+        let mut xml = String::from(
+            r#"<FinalDraft Template="Yes"><Content><Paragraph Type="Scene Heading"><Text>INT. LOFT - DAY</Text></Paragraph></Content><ListItems>"#,
+        );
+        for i in 0..cards {
+            xml += &format!(r#"<ListItem Type="Beat" Id="beat{i}" Title="Idea {i}"/>"#);
+        }
+        for i in 1..=links {
+            xml += &format!(r#"<ListItem Type="PeerLink" StartPoint="beat0" EndPoint="beat{i}"/>"#);
+        }
+        xml += "</ListItems>";
+        for i in 0..notes {
+            xml += &format!(
+                r#"<ScriptNote Range="0,1"><Paragraph><Text>Note {i}</Text></Paragraph></ScriptNote>"#
+            );
+        }
+        xml += "</FinalDraft>";
+        let path = dir.path().join(file);
+        write(&path, xml.as_bytes()).unwrap();
+        let doc = load(&path).unwrap();
         let l = layout(&doc);
         println!(
             "{file}: {} pages, {} scenes, {} paragraphs",
@@ -27,6 +40,7 @@ fn template_exchange() {
         assert_eq!(count, notes);
 
         let again = roundtrip(&doc);
+        assert_eq!(again.beats[0].links, (1..=links).collect::<Vec<_>>());
         assert_eq!(again.beats.len(), cards);
         assert_eq!(again.paragraphs.len(), doc.paragraphs.len());
         for (p, q) in doc.paragraphs.iter().zip(again.paragraphs.iter()) {
@@ -189,11 +203,12 @@ fn element_settings() {
 }
 #[test]
 fn blank_screenplay() {
-    let path = Path::new(".local/analysis/Screenplay.fdxt");
-    if !path.exists() {
-        return;
-    }
-    let d = load(path).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blank.fdxt");
+    write(&path, br#"<FinalDraft Template="Yes"><Content><Paragraph Type="Scene Heading"><Text/></Paragraph></Content></FinalDraft>"#).unwrap();
+    let d = load(&path).unwrap();
+    assert_eq!(d.paragraphs.len(), 1);
+    assert!(d.paragraphs[0].text.is_empty());
     assert!(!layout(&d).lines.is_empty());
 }
 #[test]

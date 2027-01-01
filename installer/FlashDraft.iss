@@ -49,6 +49,12 @@ Name: "associate"; Description: "Register Flash Draft for .flash projects"; Grou
 Source: "{#Package}\Flash Draft.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\screenshots\Editor.png"; DestDir: "{app}\docs\screenshots"; Flags: ignoreversion
+Source: "..\docs\screenshots\Beats.png"; DestDir: "{app}\docs\screenshots"; Flags: ignoreversion
+Source: "..\docs\screenshots\Collaborate.png"; DestDir: "{app}\docs\screenshots"; Flags: ignoreversion
+Source: "..\assets\Lightning Pencil F Badge.png"; DestDir: "{app}\assets"; Flags: ignoreversion
+Source: "..\docs\ROADMAP.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\FEATURE-MATRIX.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\RELEASE.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 

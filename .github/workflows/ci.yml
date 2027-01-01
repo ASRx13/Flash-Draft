@@ -1,0 +1,38 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main, beta]
+  pull_request:
+    branches: [main, beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Test and package
+        run: .\build.ps1
+      - name: Check dependency notices
+        run: python scripts/notices.py --check
+      - name: Keep portable build for reviewers
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Flash-Draft-Windows-x64
+          path: Build/windows/Flash-Draft-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7

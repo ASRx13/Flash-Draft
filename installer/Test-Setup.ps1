@@ -26,6 +26,7 @@ try {
     foreach ($stage in 'install','reinstall') {
         Invoke-SetupTestProcess $setup.FullName "$flags /NOICONS /TASKS="""" /DIR=""$target"" /LOG=""$dir\$stage.log"""
         if ((Get-FileHash -LiteralPath $installed).Hash -ne $expected) {throw 'Installed executable differs from release'}
+        if ((Get-FileHash -LiteralPath (Join-Path $target 'THIRD_PARTY_NOTICES.md')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md')).Hash) {throw 'Dependency notices missing or stale'}
         $entry=Get-ItemProperty -LiteralPath $key
         if ($entry.DisplayVersion -ne $version -or $entry.InstallLocation.TrimEnd('\') -ne $target) {throw 'Wrong registration'}
         if ($stage -eq 'install') {Set-Content -LiteralPath $sentinel -Value 'keep' -Encoding ASCII}
