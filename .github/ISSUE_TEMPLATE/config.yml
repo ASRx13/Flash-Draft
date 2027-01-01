@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and screenplay workflows
+    url: https://github.com/ASRx13/Flash-Draft/discussions
+    about: Ask for help or talk through an idea with other writers.
+  - name: Security concerns
+    url: https://github.com/ASRx13/Flash-Draft/security/policy
+    about: Read the private reporting instructions before sharing details.

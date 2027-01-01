@@ -31,3 +31,10 @@ The script produces an executable, ZIP, wizard and SHA256SUMS.txt in Build/windo
 On an isolated Windows account with no existing Flash Draft installation, run `.\installer\Test-Setup.ps1` to test install, reinstall, launching the installed binary, uninstall and document preservation. Test logs stay in Build.
 
 Before distribution, test physical printing, spelling packs, IME input, assistive technology and shared-drive behavior on the intended machines. Validate imported and exported production scripts with the recipient's editor. See the [feature audit](FEATURE-MATRIX.md) for limits.
+
+## Maintainer release process
+
+1. Review the [changelog](https://github.com/ASRx13/Flash-Draft/blob/main/CHANGELOG.md), verify rights to artwork and sample material, and check the [dependency notices](../THIRD_PARTY_NOTICES.md). Merge the tested commit into main.
+2. In Actions, select **Prepare Windows prerelease** and run it on **main**. Enter the next positive beta number. For version 0.8.0 and number 1 the resulting draft uses the tag `v0.8.0-beta.1`.
+3. The workflow downloads a pinned, signature-checked portable Inno Setup compiler, runs the test suite, builds the packages and checks the notices. It creates a draft with the installer, ZIP, executable and checksums. Pushing branches or merging PRs does not publish anything.
+4. Download the draft assets, verify the hashes and test the actual packages on a clean Windows account. Confirm that the notes describe known limits, signing status and the changes since the previous build. Publish the prerelease manually when ready.

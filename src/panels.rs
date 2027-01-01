@@ -710,6 +710,11 @@ impl Studio {
                 "Welcome".to_string()
             } else if self.start == welcome::Start::Home {
                 "Start".to_string()
+            } else if self.panel.name.is_empty()
+                && self.view == View::Script
+                && self.layout.words > 0
+            {
+                "Editor".to_string()
             } else if self.panel.name.is_empty() {
                 format!("{:?}", self.view)
             } else {
@@ -762,8 +767,8 @@ impl Studio {
                 "Preview" => {
                     self.proof = false;
                     self.reset(Doc::sample(), None);
-                    self.view = View::Beats
                 }
+                "Editor" => self.view = View::Beats,
                 "Beats" => self.view = View::Cards,
                 "Cards" => {
                     self.view = View::Script;

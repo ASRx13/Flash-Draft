@@ -1,10 +1,47 @@
-# Flash Draft 0.8 for Windows
+<p align="center">
+  <img src="assets/Lightning%20Pencil%20F%20Badge.png" width="88" alt="Flash Draft lightning pencil">
+</p>
 
-Flash Draft is an independent native screenplay editor for Windows x64. Write paginated scripts, organize scenes on index cards, plan beats and track revisions.
+<h1 align="center">Flash Draft</h1>
+<p align="center">An open-source screenplay editor for Windows, written in Rust.</p>
+
+<p align="center">
+  <a href="https://github.com/ASRx13/Flash-Draft/actions/workflows/ci.yml"><img src="https://github.com/ASRx13/Flash-Draft/actions/workflows/ci.yml/badge.svg?branch=beta" alt="Windows CI on beta"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-238636" alt="MIT license"></a>
+  <a href="https://github.com/ASRx13/Flash-Draft/blob/main/CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.8.0%20beta-1c66bf" alt="0.8.0 beta"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-344560" alt="Windows x64">
+</p>
+
+<p align="center">
+  <a href="https://github.com/ASRx13/Flash-Draft/releases">Windows releases</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="https://github.com/ASRx13/Flash-Draft/blob/main/CONTRIBUTING.md">Contribute</a> ·
+  <a href="https://github.com/ASRx13/Flash-Draft/discussions">Discussions</a>
+</p>
+
+Write a scene, move it on an index card and see the new page order in print preview. Flash Draft works locally and saves your screenplay, outline, notes and revisions in one `.flash` project.
+
+![Flash Draft editing the sample radio station screenplay, with scenes in the navigator](docs/screenshots/Editor.png)
+
+## What you can do
+
+| Task | Tools |
+| --- | --- |
+| Develop a story | Link beats, set page goals and rearrange entire scenes on index cards. |
+| Write a screenplay | Switch between 16 paragraph types, pair dialogue and try alternate lines. |
+| Review a draft | Add notes, track revision sets and discuss specific lines on a shared drive. One writer publishes at a time. |
+| Prepare for production | Lock pages, number scenes, highlight a character and generate reports. |
+| Share a copy | Export PDF, FDX, FDXT, Fountain or plain text. Check the [format limits](#page-layout-and-exchange) before exchanging production drafts. |
+
+| Beat Board | Shared review |
+| --- | --- |
+| [![Color-coded beats connected across three acts](docs/screenshots/Beats.png)](docs/screenshots/Beats.png) | [![Review thread linked to a screenplay paragraph](docs/screenshots/Collaborate.png)](docs/screenshots/Collaborate.png) |
 
 ## Windows packages
 
-Use the per-user Setup wizard or extract the portable ZIP. Both keep your settings under the Windows profile. The [release guide](docs/RELEASE.md) covers installation, upgrading, shared reviews and verification.
+Check [GitHub Releases](https://github.com/ASRx13/Flash-Draft/releases) for published builds. If no package is listed, follow the [source build instructions](#build-from-source). The Windows setup wizard installs for your account. The portable ZIP runs from an extracted folder. Both use the same local profile.
+
+This is a **0.8 beta**. Keep an independent copy of important work. See the [release guide](docs/RELEASE.md), [feature audit](docs/FEATURE-MATRIX.md) and [roadmap](docs/ROADMAP.md).
 
 ## Build from source
 
@@ -84,3 +121,13 @@ By default, changed drafts get a recovery copy after about five seconds and each
 **File → History** saves a snapshot, restores an earlier version or appends an old scene. Restoring backs up the current draft first. Save to keep the result. If a project fails to open, the editor offers a readable backup when it finds one. Moving a project or switching backup folders leaves earlier versions in the previous location. Keep independent backups of important scripts.
 
 **Collaborate** supports page-linked discussions, replies, thread resolution, saved-draft refresh and writer handoff. Both users open the same project on a shared drive that supports file locks. Save to publish. Use **Save As** for an independent copy. The [shared review guide](docs/RELEASE.md#work-with-another-writer) explains the readable sidecar files and limits.
+
+## Community
+
+[Report a bug or propose a feature](https://github.com/ASRx13/Flash-Draft/issues/new/choose) with a short fictional scene. Please keep private scripts and review logs out of public posts. See the [contributing guide](https://github.com/ASRx13/Flash-Draft/blob/main/CONTRIBUTING.md), [code of conduct](https://github.com/ASRx13/Flash-Draft/blob/main/CODE_OF_CONDUCT.md) and [security policy](https://github.com/ASRx13/Flash-Draft/security/policy).
+
+## License and credits
+
+Flash Draft is distributed under the [MIT license](LICENSE). The editor uses egui and eframe for its interface, rustybuzz for text shaping and lopdf for PDF support. See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency and font credits.
+
+Flash Draft is an independent project. It is unaffiliated with Final Draft, Inc. Product names are used to identify file formats and compatibility.

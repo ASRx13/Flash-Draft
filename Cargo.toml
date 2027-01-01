@@ -2,6 +2,13 @@
 name = "flash-draft"
 version = "0.8.0"
 edition = "2024"
+authors = ["ASRx13"]
+license = "MIT"
+description = "A native Windows screenplay editor with scene planning, revision tracking and shared review"
+repository = "https://github.com/ASRx13/Flash-Draft"
+readme = "README.md"
+publish = false
+
 [dependencies]
 rustybuzz = "0.20"
 ab_glyph = "0.2"
